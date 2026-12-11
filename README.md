@@ -46,6 +46,7 @@ npm run preview
 - **Android:** Install Android SDK 36 and JDK 21, then run `npm run android:build`. Open `android/` in Android Studio for device builds. Release signing uses `QUILLFOLD_SIGNING_STORE` and `QUILLFOLD_SIGNING_PASSWORD` in the build environment.
 - **Windows:** Install the Tauri Windows prerequisites and run `npx --yes --package @tauri-apps/cli@2.13.0 tauri build --ci --bundles nsis`. The installer lands in `src-tauri/target/release/bundle/nsis/`.
 - **Checks:** Run `npm run lint`, `npm test`, and `npm run build`. Install Playwright Chromium, then run `npm run test:e2e` against the production build.
+- **Deployment:** Vercel builds the connected GitHub repository on pushes to `main` and serves the production site at [quillfold-eta.vercel.app](https://quillfold-eta.vercel.app/).
 
 ## In the margins
 
