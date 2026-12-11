@@ -1,6 +1,6 @@
 {
   "name": "quillfold",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "An offline-first study notebook for technical Markdown",
   "scripts": {
     "test": "vitest run",
