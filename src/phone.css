@@ -21,6 +21,18 @@
   .topbar .top-actions {
     gap: 0;
   }
+  .topbar .edit-controls {
+    gap: 0;
+  }
+  .inline-name .icon-button,
+  .draft-heading .icon-button {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .inline-name-fields input,
+  .dialog-form > .source-editor {
+    font-size: 16px;
+  }
   .topbar .top-actions .icon-button,
   .topbar .top-brand .icon-button,
   .topbar .global-search,
@@ -212,6 +224,15 @@
   }
   .selection-toolbar .selection-card {
     min-height: 40px;
+  }
+  .selection-note {
+    min-height: 44px;
+  }
+}
+
+@media (max-width: 386px) {
+  .topbar .brand > span:last-child {
+    display: none;
   }
 }
 

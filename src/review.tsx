@@ -21,7 +21,8 @@ import {
   rateCard,
   ratingOptions,
   startOfDay,
-  subject,
+  folderLabel,
+  folderPath,
   type Card,
   type Rating,
   type Update,
@@ -57,7 +58,7 @@ export function Revision({
   const docMap = useMemo(() => new Map(docs.map((doc) => [doc.id, doc])), [docs]);
   const available = cards.filter((card) => {
     const doc = docMap.get(card.docId);
-    if (!doc || (course && subject(doc) !== course)) return false;
+    if (!doc || (course && folderPath(doc) !== course.slice(1))) return false;
     if (mode === 'Interview')
       return (
         doc.tags.includes('interview') ||
@@ -275,8 +276,10 @@ export function Revision({
           Subject
           <select value={course} onChange={(e) => setCourse(e.target.value)}>
             <option value="">All subjects</option>
-            {[...new Set(docs.map(subject))].map((name) => (
-              <option key={name}>{name}</option>
+            {[...new Set(docs.map(folderPath))].map((path) => (
+              <option key={path} value={'/' + path}>
+                {folderLabel(path, workspace.folderNames)}
+              </option>
             ))}
           </select>
         </label>
@@ -303,7 +306,7 @@ export function Revision({
           {workspace.annotations
             .filter((note) => {
               const doc = docMap.get(note.docId);
-              return doc && note.kind !== 'bookmark' && (!course || subject(doc) === course);
+              return doc && note.kind !== 'bookmark' && (!course || folderPath(doc) === course.slice(1));
             })
             .map((note) => (
               <div className={'review-note mark-' + note.color} key={note.id}>
@@ -320,7 +323,7 @@ export function Revision({
             ))}
           {!workspace.annotations.some((note) => {
             const doc = docMap.get(note.docId);
-            return doc && note.kind !== 'bookmark' && (!course || subject(doc) === course);
+            return doc && note.kind !== 'bookmark' && (!course || folderPath(doc) === course.slice(1));
           }) && <Empty title="Nothing marked yet">Save a highlight or note in the reader.</Empty>}
         </section>
       ) : (
@@ -380,7 +383,8 @@ export function Revision({
             {workspace.reviewLog
               .filter(
                 (record) =>
-                  !course || (!!docMap.get(record.docId) && subject(docMap.get(record.docId)!) === course),
+                  !course ||
+                  (!!docMap.get(record.docId) && folderPath(docMap.get(record.docId)!) === course.slice(1)),
               )
               .slice(-12)
               .reverse()
@@ -392,7 +396,9 @@ export function Revision({
                 </div>
               ))}
             {!workspace.reviewLog.some(
-              (record) => !course || (!!docMap.get(record.docId) && subject(docMap.get(record.docId)!) === course),
+              (record) =>
+                !course ||
+                (!!docMap.get(record.docId) && folderPath(docMap.get(record.docId)!) === course.slice(1)),
             ) && <p className="screen-description">Completed reviews will appear here.</p>}
           </section>
         </>
@@ -454,7 +460,7 @@ export function Progress({
       })),
   );
   const overall = docs.reduce((sum, doc) => sum + analyze(doc).headings.length, 0);
-  const groups = Map.groupBy(docs, subject);
+  const groups = Map.groupBy(docs, folderPath);
   const due = [...cards].sort((a, b) => a.due - b.due)[0];
   return (
     <section className="workspace-screen progress-screen">
@@ -515,7 +521,7 @@ export function Progress({
           const reviews = reviewLog.filter((record) => entries.some((doc) => doc.id === record.docId));
           return (
             <div className="course-progress" key={name}>
-              <h3>{name}</h3>
+              <h3>{folderLabel(name, workspace.folderNames)}</h3>
               <div>
                 <span>
                   {count} of {sections.length} sections visited

@@ -108,6 +108,7 @@ async function materialize(row: WorkspaceRow) {
     workspace: {
       ...record.state,
       collections: record.state.collections ?? [],
+      folderNames: record.state.folderNames ?? {},
       docs: libraryCache.docs,
       assets: libraryCache.assets,
     },

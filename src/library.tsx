@@ -17,19 +17,30 @@ import {
   X,
 } from 'lucide-react';
 import { analyze } from './markdown';
-import { dateLabel, id, subject, type Collection, type StudyDocument, type Update, type Workspace } from './model';
+import { InlineName } from './inline-name';
+import { renameCollection, renameDocument, renameFolder } from './library-edits';
+import {
+  dateLabel,
+  folderLabel,
+  folderPath,
+  id,
+  type Collection,
+  type StudyDocument,
+  type Update,
+  type Workspace,
+} from './model';
 import { Empty, IconButton, Modal } from './ui';
 
 export type LibraryFilter = 'all' | 'recent' | 'bookmarks' | `collection:${string}`;
-type Tree = { name: string; id: string; children: Map<string, Tree>; docs: StudyDocument[] };
+type Tree = { id: string; children: Map<string, Tree>; docs: StudyDocument[] };
 function treeOf(docs: StudyDocument[]): Tree {
-  const root: Tree = { name: '', id: '', children: new Map(), docs: [] };
+  const root: Tree = { id: '', children: new Map(), docs: [] };
   for (const doc of docs) {
     let node = root;
     for (const name of doc.path.split('/').slice(0, -1)) {
       let next = node.children.get(name);
       if (!next) {
-        next = { name, id: node.id + '/' + name, children: new Map(), docs: [] };
+        next = { id: node.id ? node.id + '/' + name : name, children: new Map(), docs: [] };
         node.children.set(name, next);
       }
       node = next;
@@ -49,6 +60,8 @@ export function LibrarySidebar({
   onSettings,
   mobile,
   filter,
+  update,
+  onDeleteFolder,
 }: {
   workspace: Workspace;
   active: string;
@@ -59,52 +72,60 @@ export function LibrarySidebar({
   onSettings: () => void;
   mobile: boolean;
   filter?: LibraryFilter;
+  update: Update;
+  onDeleteFolder: (path: string) => void;
 }) {
   const tree = useMemo(() => treeOf(workspace.docs), [workspace.docs]);
-  const [folders, setFolders] = useState<Record<string, boolean>>({ '/System Design': true });
+  const [folders, setFolders] = useState<Record<string, boolean>>({ 'System Design': true });
   const chosen = workspace.docs.find((doc) => doc.id === active);
   function branch(node: Tree, level: number) {
+    const name = folderLabel(node.id, workspace.folderNames, false);
+    const open =
+      (Object.hasOwn(folders, node.id) ? folders[node.id] : undefined) ??
+      (!node.id || !!chosen?.path.startsWith(node.id + '/'));
     return (
       <div className="tree-group" key={node.id} style={{ '--tree-depth': level } as CSSProperties}>
-        {node.id && (
-          <button
-            className="tree-folder"
-            aria-expanded={
-              folders[node.id] ??
-              (node.id === '/System Design' || (!chosen ? false : chosen.path.startsWith(node.id.slice(1) + '/')))
-            }
-            onClick={() =>
-              setFolders((previous) => ({
-                ...previous,
-                [node.id]: !(previous[node.id] ?? (!!chosen && chosen.path.startsWith(node.id.slice(1) + '/'))),
-              }))
-            }
+        {(node.id || node.docs.length > 0) && (
+          <InlineName
+            value={name}
+            onRename={(value) => renameFolder(update, node.id, value)}
+            onDelete={() => onDeleteFolder(node.id)}
+            className="tree-name"
           >
-            {(folders[node.id] ?? (!!chosen && chosen.path.startsWith(node.id.slice(1) + '/'))) ? (
-              <ChevronDown size={14} />
-            ) : (
-              <ChevronRight size={14} />
-            )}
-            <Folder size={16} className="folder-icon" />
-            <span dir="auto">{node.name}</span>
-          </button>
-        )}
-        {(!node.id || (folders[node.id] ?? (!!chosen && chosen.path.startsWith(node.id.slice(1) + '/')))) && (
-          <>
-            {node.docs.map((doc) => (
+            {() => (
               <button
-                className={'tree-file ' + (active === doc.id ? 'selected' : '')}
-                key={doc.id}
-                aria-current={active === doc.id ? 'page' : undefined}
-                onClick={() => onNavigate(doc.id)}
+                className="tree-folder"
+                aria-expanded={open}
+                onClick={() => setFolders((previous) => ({ ...previous, [node.id]: !open }))}
               >
-                <FileText size={15} />
-                <span dir="auto">{doc.title}</span>
+                {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+                <Folder size={16} className="folder-icon" />
+                <span dir="auto">{name}</span>
               </button>
-            ))}
-            {[...node.children.values()].map((child) => branch(child, level + 1))}
-          </>
+            )}
+          </InlineName>
         )}
+        {open &&
+          node.docs.map((doc) => (
+            <InlineName
+              key={doc.id}
+              className="tree-name"
+              value={doc.title}
+              onRename={(value) => renameDocument(update, doc.id, value)}
+            >
+              {() => (
+                <button
+                  className={'tree-file ' + (active === doc.id ? 'selected' : '')}
+                  aria-current={active === doc.id ? 'page' : undefined}
+                  onClick={() => onNavigate(doc.id)}
+                >
+                  <FileText size={15} />
+                  <span dir="auto">{doc.title}</span>
+                </button>
+              )}
+            </InlineName>
+          ))}
+        {(!node.id || open) && [...node.children.values()].map((child) => branch(child, level + 1))}
       </div>
     );
   }
@@ -150,15 +171,23 @@ export function LibrarySidebar({
               <div className="sidebar-label">COLLECTIONS</div>
               <div className="library-links">
                 {workspace.collections.map((collection) => (
-                  <button
+                  <InlineName
                     key={collection.id}
-                    className={filter === 'collection:' + collection.id ? 'chosen' : ''}
-                    onClick={() => onLibrary(`collection:${collection.id}`)}
+                    value={collection.name}
+                    className="collection-name"
+                    onRename={(value) => renameCollection(update, collection.id, value)}
                   >
-                    <Layers3 size={16} />
-                    <span dir="auto">{collection.name}</span>
-                    <small>{collection.docIds.length}</small>
-                  </button>
+                    {() => (
+                      <button
+                        className={filter === 'collection:' + collection.id ? 'chosen' : ''}
+                        onClick={() => onLibrary(`collection:${collection.id}`)}
+                      >
+                        <Layers3 size={16} />
+                        <span dir="auto">{collection.name}</span>
+                        <small>{collection.docIds.length}</small>
+                      </button>
+                    )}
+                  </InlineName>
                 ))}
               </div>
             </>
@@ -185,6 +214,7 @@ export function Library({
   onManage,
   update,
   onFilter,
+  onDeleteFolder,
 }: {
   workspace: Workspace;
   filter: LibraryFilter;
@@ -193,6 +223,7 @@ export function Library({
   onManage: (doc: StudyDocument) => void;
   update: Update;
   onFilter: (filter: LibraryFilter) => void;
+  onDeleteFolder: (path: string) => void;
 }) {
   const [tag, setTag] = useState('');
   const [editing, setEditing] = useState<Collection | 'new'>();
@@ -205,26 +236,34 @@ export function Library({
     .filter((doc) => workspace.progress[doc.id]?.updatedAt)
     .sort((a, b) => workspace.progress[b.id].updatedAt - workspace.progress[a.id].updatedAt);
   const bookmarks = workspace.annotations.filter((note) => note.kind === 'bookmark');
-  const groups = Map.groupBy(docs, subject);
+  const groups = Map.groupBy(docs, folderPath);
   const list = (entries: StudyDocument[]) => (
     <div className="doc-list">
       {entries.map((doc) => (
         <div className="doc-row" key={doc.id}>
-          <button className="doc-open" onClick={() => onNavigate(doc.id)}>
-            <span className="doc-icon">
-              <FileText size={20} />
-            </span>
-            <span>
-              <strong dir="auto">{doc.title}</strong>
-              <small>
-                {analyze(doc).minutes} min read{doc.sample ? ' · Sample' : ''}
-                {workspace.progress[doc.id]?.updatedAt
-                  ? ' · Opened ' + dateLabel(workspace.progress[doc.id].updatedAt)
-                  : ''}
-              </small>
-            </span>
-            <ArrowRight size={16} />
-          </button>
+          <InlineName
+            value={doc.title}
+            className="doc-name"
+            onRename={(value) => renameDocument(update, doc.id, value)}
+          >
+            {() => (
+              <button className="doc-open" onClick={() => onNavigate(doc.id)}>
+                <span className="doc-icon">
+                  <FileText size={20} />
+                </span>
+                <span>
+                  <strong dir="auto">{doc.title}</strong>
+                  <small>
+                    {analyze(doc).minutes} min read{doc.sample ? ' · Sample' : ''}
+                    {workspace.progress[doc.id]?.updatedAt
+                      ? ' · Opened ' + dateLabel(workspace.progress[doc.id].updatedAt)
+                      : ''}
+                  </small>
+                </span>
+                <ArrowRight size={16} />
+              </button>
+            )}
+          </InlineName>
           <IconButton label={'Manage ' + doc.title} onClick={() => onManage(doc)}>
             <span aria-hidden="true">•••</span>
           </IconButton>
@@ -239,10 +278,30 @@ export function Library({
           <div className="screen-kicker">
             <BookOpen size={16} /> Quillfold Library
           </div>
-          <h1 dir="auto">
-            {collection?.name ??
-              (filter === 'all' ? 'Your materials' : filter === 'recent' ? 'Recently opened' : 'Bookmarks')}
-          </h1>
+          {collection ? (
+            <InlineName
+              key={collection.id}
+              value={collection.name}
+              className="section-name"
+              onRename={(value) => renameCollection(update, collection.id, value)}
+            >
+              {(edit) => (
+                <h1>
+                  <button type="button" className="name-heading" dir="auto" onClick={edit}>
+                    {collection.name}
+                  </button>
+                </h1>
+              )}
+            </InlineName>
+          ) : (
+            <h1>
+              {filter === 'all' || filter.startsWith('collection:')
+                ? 'Your materials'
+                : filter === 'recent'
+                  ? 'Recently opened'
+                  : 'Bookmarks'}
+            </h1>
+          )}
         </div>
         <div className="flat-actions">
           {(filter === 'all' || collection) && (
@@ -268,11 +327,24 @@ export function Library({
       )}
       {filter === 'all' &&
         (groups.size ? (
-          [...groups].map(([name, entries]) => (
-            <section className="screen-group" key={name}>
-              <h2>
-                <Folder size={17} /> {name}
-              </h2>
+          [...groups].map(([path, entries]) => (
+            <section className="screen-group" key={path}>
+              <InlineName
+                value={folderLabel(path, workspace.folderNames, false)}
+                label={folderLabel(path, workspace.folderNames)}
+                className="section-name"
+                onRename={(value) => renameFolder(update, path, value)}
+                onDelete={() => onDeleteFolder(path)}
+              >
+                {(edit) => (
+                  <h2>
+                    <Folder size={17} />
+                    <button type="button" dir="auto" className="name-heading" onClick={edit}>
+                      {folderLabel(path, workspace.folderNames)}
+                    </button>
+                  </h2>
+                )}
+              </InlineName>
               {list(entries)}
             </section>
           ))

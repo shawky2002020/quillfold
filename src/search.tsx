@@ -1,6 +1,6 @@
 import { useDeferredValue, useEffect, useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, CornerDownLeft, FileText, Hash, Layers3, Search, StickyNote } from 'lucide-react';
-import { emptyProgress, masteryLevels, subject, type Workspace } from './model';
+import { emptyProgress, folderLabel, folderPath, masteryLevels, type Workspace } from './model';
 import { findResults, normalizeSearch, priority } from './search-index';
 import { indexFor } from './search-cache';
 import { Empty, Modal } from './ui';
@@ -87,7 +87,7 @@ export function SearchDialog({
       (index ?? []).filter(
         (result) =>
           (!doc || result.doc.id === doc) &&
-          (!folder || subject(result.doc) === folder) &&
+          (!folder || folderPath(result.doc) === folder.slice(1)) &&
           (!tag || result.doc.tags.includes(tag)) &&
           (!kind || result.kind === kind) &&
           (!mastery ||
@@ -186,8 +186,10 @@ export function SearchDialog({
         </select>
         <select aria-label="Folder filter" value={folder} onChange={(e) => setFolder(e.target.value)}>
           <option value="">All folders</option>
-          {[...new Set(workspace.docs.map(subject))].map((name) => (
-            <option key={name}>{name}</option>
+          {[...new Set(workspace.docs.map(folderPath))].map((path) => (
+            <option key={path} value={'/' + path}>
+              {folderLabel(path, workspace.folderNames)}
+            </option>
           ))}
         </select>
         <select aria-label="Tag filter" value={tag} onChange={(e) => setTag(e.target.value)}>

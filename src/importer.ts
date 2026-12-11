@@ -1,5 +1,6 @@
 import { documentMetadata } from './markdown';
 import { id, normalizePath, type Asset, type StudyDocument, type Workspace } from './model';
+import { preserveTitle } from './library-edits';
 
 const maxSize = 100 * 1024 * 1024;
 const maxMarkdown = 8 * 1024 * 1024;
@@ -130,7 +131,7 @@ export function mergeIntake(workspace: Workspace, intake: Intake, policy: Duplic
     const existing = docs.findIndex((candidate) => candidate.path === copyFolder + doc.path);
     const duplicate = docs.find((candidate) => candidate.source === doc.source);
     if (existing >= 0 && policy === 'update') {
-      docs[existing] = { ...doc, id: docs[existing].id };
+      docs[existing] = preserveTitle(docs[existing], { ...doc, id: docs[existing].id });
       selected ||= docs[existing].id;
       count++;
     } else if ((existing >= 0 || duplicate) && policy !== 'keep') {

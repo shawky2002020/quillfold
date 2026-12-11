@@ -109,6 +109,96 @@ select {
 .screen-group h2 svg {
   color: #526e88;
 }
+.inline-name {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+.inline-name-view {
+  min-width: 0;
+}
+.doc-name,
+.doc-name .inline-name-view,
+.tree-name .inline-name-view,
+.collection-name .inline-name-view {
+  flex: 1;
+}
+.tree-name,
+.collection-name {
+  gap: 0;
+}
+.tree-name svg,
+.collection-name svg {
+  flex-shrink: 0;
+}
+.inline-name .icon-button {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  min-height: 32px;
+  padding: 0;
+}
+.inline-name .delete-folder:hover {
+  color: #962f25;
+  background: #f7e7df;
+}
+.inline-name-form {
+  min-width: 0;
+  width: 100%;
+  padding: 4px;
+}
+.doc-name .inline-name-form {
+  padding-inline-start: 12px;
+}
+.inline-name-fields,
+.edit-controls,
+.draft-heading {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.inline-name-fields input {
+  flex: 1;
+  min-width: 0;
+  width: 100%;
+}
+.inline-name-form .form-error {
+  display: block;
+  margin: 4px 0 0;
+}
+.section-name {
+  margin-bottom: 8px;
+  gap: 6px;
+}
+.screen-group .section-name h2,
+.screen-intro .section-name h1 {
+  margin: 0;
+}
+.name-heading {
+  color: inherit;
+  font: inherit;
+  letter-spacing: inherit;
+  text-align: start;
+  overflow-wrap: anywhere;
+  border: 0;
+  padding: 0;
+  background: none;
+}
+.name-heading:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+.draft-heading {
+  justify-content: space-between;
+  color: #47565f;
+  font-size: 12px;
+  font-weight: 600;
+}
+.draft-heading + .source-editor {
+  margin-top: -8px;
+}
 .doc-list {
   border: 1px solid #e0ddd0;
   border-radius: 7px;
@@ -593,6 +683,43 @@ select {
   overflow: auto;
   font-size: 13px;
   line-height: 1.5;
+}
+.note-context {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 10px;
+  padding: 10px;
+  background: #f5f1e7;
+  border-radius: 8px;
+  color: #4c5862;
+}
+.note-context > svg {
+  box-sizing: content-box;
+  padding: 6px;
+  border-radius: 5px;
+  background: var(--mark);
+  color: #423923;
+}
+.note-context .note-preview {
+  background: none;
+  border: 0;
+  padding: 4px 0;
+  overflow-wrap: anywhere;
+}
+.note-paper textarea {
+  padding: 12px;
+  border-color: color-mix(in srgb, var(--mark) 55%, #95866c);
+  background: color-mix(in srgb, var(--mark) 34%, #fffdf7);
+  line-height: 1.6;
+}
+.note-storage {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: #536068;
+  font-size: 12px;
 }
 .form-error {
   color: #853e2d;

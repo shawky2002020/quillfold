@@ -14,18 +14,26 @@ import {
   Menu,
   PanelLeftClose,
   PanelLeftOpen,
+  Redo2,
   Search,
   Settings,
   Timer as TimerIcon,
+  Undo2,
   Upload,
   X,
 } from 'lucide-react';
 import { CardDialog, droppedFiles, ImportDialog, NoteDialog, SettingsDialog } from './dialogs';
+import { anchorSelection } from './anchors';
 import { fromText, mergeIntake, type DuplicatePolicy, type Intake } from './importer';
 import { Library, LibrarySidebar, type LibraryFilter } from './library';
+import { isWithinFolder, preserveTitle, removeDocuments, removeFolder } from './library-edits';
+import { historyShortcut } from './edit-history';
+import { Manage } from './manage';
 import { analyze } from './markdown';
 import {
   emptyProgress,
+  folderLabel,
+  folderPath,
   formatTime,
   id,
   newCard,
@@ -36,7 +44,7 @@ import {
   type Update,
   type Workspace,
 } from './model';
-import { download, loadWorkspace, parseWorkspace, saveWorkspace } from './persistence';
+import { download, loadWorkspace, parseWorkspace } from './persistence';
 import { Reader, type Location } from './reader';
 import { Progress, Revision } from './review';
 import { starter } from './samples';
@@ -46,6 +54,7 @@ import { isDesktop } from './install-app';
 import { isMobileApp, selectionFeedback } from './native';
 import { StudyTools, clockLabel, secondsRemaining, type Timer } from './study-tools';
 import { Empty, IconButton, Modal } from './ui';
+import { useWorkspaceEdits } from './workspace-edits';
 
 const tabs = [
   ['Library', LibraryBig],
@@ -57,7 +66,7 @@ type Tab = (typeof tabs)[number][0];
 type Popup =
   | { type: 'import'; files?: File[] }
   | { type: 'settings'; appearance?: boolean }
-  | { type: 'search'; currentDoc?: string }
+  | { type: 'search'; currentDoc?: string; anchor?: Anchor }
   | { type: 'card'; anchor?: Anchor }
   | { type: 'note'; anchor: Anchor; note?: Annotation }
   | { type: 'manage'; doc: StudyDocument }
@@ -81,6 +90,7 @@ function messages(error: unknown) {
 export default function App() {
   const [workspace, setWorkspace] = useState<Workspace>();
   const latest = useRef<Workspace>(undefined);
+  const article = useRef<HTMLElement>(null);
   const [loadError, setLoadError] = useState('');
   const [screen, setScreen] = useState<Tab>('Reader');
   const [filter, setFilter] = useState<LibraryFilter>('all');
@@ -93,6 +103,7 @@ export default function App() {
   const [popup, setPopup] = useState<Popup>();
   const [selection, setSelection] = useState<Anchor>();
   const [notice, setNotice] = useState('');
+  const [noticeUndo, setNoticeUndo] = useState(false);
   const [storageWarning, setStorageWarning] = useState('');
   const [online, setOnline] = useState(navigator.onLine);
   const [timer, setTimer] = useState<Timer>();
@@ -101,6 +112,7 @@ export default function App() {
   const [historyPoint, setHistoryPoint] = useState({ index: 0, last: 0 });
   const drag = useRef(0);
   const noticeTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  const lastEdit = useRef(0);
   const doc =
     workspace?.docs.find((item) => item.id === location.docId) ??
     workspace?.docs.find((item) => item.id === workspace.selected);
@@ -119,20 +131,68 @@ export default function App() {
     return () => clearTimeout(timer);
   }, [searchDocs, searchNotes, searchCards]);
 
-  const notify = useCallback((message: string) => {
+  const notify = useCallback((message: string, offerUndo = false) => {
     if (noticeTimer.current) clearTimeout(noticeTimer.current);
     setNotice(message);
+    setNoticeUndo(offerUndo);
     noticeTimer.current = setTimeout(() => setNotice(''), 6500);
   }, []);
 
-  const update: Update = useCallback((operation) => {
-    if (!latest.current) return;
-    const next = operation(latest.current);
-    if (next === latest.current) return;
-    latest.current = next;
-    setWorkspace(next);
-    void saveWorkspace(operation).catch((error) => setStorageWarning(messages(error)));
+  const storageFailure = useCallback((error: unknown) => setStorageWarning(messages(error)), []);
+  const {
+    update: applyEdit,
+    replay,
+    replace,
+    available,
+  } = useWorkspaceEdits(latest, setWorkspace, storageFailure, notify);
+  const update: Update = useCallback(
+    (operation, options) => {
+      if (options?.track === false) {
+        applyEdit(operation, options);
+        return;
+      }
+      setNoticeUndo(false);
+      const version = ++lastEdit.current;
+      const onSave = options?.onSave;
+      applyEdit(
+        operation,
+        onSave
+          ? {
+              ...options,
+              onSave: () => {
+                if (version === lastEdit.current) onSave();
+              },
+            }
+          : options,
+      );
+    },
+    [applyEdit],
+  );
+
+  const readSelection = useCallback(() => {
+    const selected = window.getSelection();
+    return article.current && selected ? anchorSelection(article.current, selected) : undefined;
   }, []);
+
+  const showSearch = useCallback(
+    (currentDoc?: string) => {
+      setPopup({ type: 'search', currentDoc, anchor: readSelection() ?? selection });
+    },
+    [readSelection, selection],
+  );
+
+  const addComment = useCallback(
+    (anchor?: Anchor) => {
+      if (!anchor) {
+        notify('Select a passage to add a comment.');
+        return;
+      }
+      setPopup({ type: 'note', anchor });
+      window.getSelection()?.removeAllRanges();
+      setSelection(undefined);
+    },
+    [notify],
+  );
 
   function installState(value: Workspace) {
     const target = hashLocation(value);
@@ -197,11 +257,20 @@ export default function App() {
       setMobile(false);
       setSelection(undefined);
       const at = Date.now();
-      update((state) => ({
-        ...state,
-        selected: docId,
-        progress: { ...state.progress, [docId]: { ...(state.progress[docId] ?? emptyProgress), updatedAt: at } },
-      }));
+      update(
+        (state) =>
+          state.docs.some((item) => item.id === docId)
+            ? {
+                ...state,
+                selected: docId,
+                progress: {
+                  ...state.progress,
+                  [docId]: { ...(state.progress[docId] ?? emptyProgress), updatedAt: at },
+                },
+              }
+            : state,
+        { track: false },
+      );
     },
     [update],
   );
@@ -217,6 +286,16 @@ export default function App() {
     window.addEventListener('popstate', read);
     return () => window.removeEventListener('popstate', read);
   }, [openLocation]);
+
+  useEffect(() => {
+    if (!workspace || !location.docId || workspace.docs.some((item) => item.id === location.docId)) return;
+    const next = workspace.docs.find((item) => item.id === workspace.selected) ?? workspace.docs[0];
+    const id = next?.id ?? '';
+    window.history.replaceState(window.history.state, '', id ? '#doc=' + encodeURIComponent(id) : locationPath());
+    setLocation((previous) => ({ docId: id, marker: previous.marker + 1 }));
+    setCurrent(workspace.progress[id]?.section || (next ? analyze(next).headings[0]?.id : '') || '');
+    setSelection(undefined);
+  }, [workspace, location.docId]);
 
   const close = () => setPopup(undefined);
   const openLibrary = (value: LibraryFilter = 'all') => {
@@ -247,12 +326,26 @@ export default function App() {
       if (popup || target?.closest('input, textarea, select, [contenteditable="true"]')) return;
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
-      if (mod && !event.altKey && !event.shiftKey && key === 'k') {
+      const direction = historyShortcut(event);
+      if (direction) {
         event.preventDefault();
-        setPopup({ type: 'search' });
+        replay(direction);
+      } else if (
+        mod &&
+        event.altKey &&
+        !event.shiftKey &&
+        (key === 'm' || event.code === 'KeyM') &&
+        screen === 'Reader' &&
+        doc
+      ) {
+        event.preventDefault();
+        addComment(readSelection() ?? selection);
+      } else if (mod && !event.altKey && !event.shiftKey && key === 'k') {
+        event.preventDefault();
+        showSearch();
       } else if (mod && !event.altKey && !event.shiftKey && key === 'f' && screen === 'Reader' && doc) {
         event.preventDefault();
-        setPopup({ type: 'search', currentDoc: doc.id });
+        showSearch(doc.id);
       } else if (mod && !event.altKey && !event.shiftKey && key === 'o') {
         event.preventDefault();
         setPopup({ type: 'import' });
@@ -276,7 +369,20 @@ export default function App() {
     };
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
-  }, [popup, screen, doc, current, openLocation, mobile, focus, selection]);
+  }, [
+    popup,
+    screen,
+    doc,
+    current,
+    openLocation,
+    mobile,
+    focus,
+    selection,
+    replay,
+    addComment,
+    readSelection,
+    showSearch,
+  ]);
 
   useEffect(() => {
     if (!isMobileApp) return;
@@ -322,7 +428,7 @@ export default function App() {
   function addAnnotation(anchor: Anchor, kind: Annotation['kind'], color?: Annotation['color']) {
     if (!doc) return;
     if (kind === 'note') {
-      setPopup({ type: 'note', anchor });
+      addComment(anchor);
       return;
     }
     const record: Annotation = {
@@ -385,18 +491,16 @@ export default function App() {
         ' documents and their study records from this backup. This replaces the current library and progress. Export the current workspace first if you need a copy.',
       action: 'Restore workspace',
       run: () => {
-        void saveWorkspace(() => restored)
-          .then(() => {
-            window.history.replaceState({ studyIndex: 0 }, '', window.location.pathname + window.location.search);
-            setHistoryPoint({ index: 0, last: 0 });
-            setStorageWarning('');
-            setTimer(undefined);
-            installState(restored);
-            setScreen(restored.docs.length ? 'Reader' : 'Library');
-            close();
-            notify('Workspace restored');
-          })
-          .catch((error) => notify(messages(error)));
+        void replace(restored, (saved) => {
+          window.history.replaceState({ studyIndex: 0 }, '', window.location.pathname + window.location.search);
+          setHistoryPoint({ index: 0, last: 0 });
+          setStorageWarning('');
+          setTimer(undefined);
+          installState(saved);
+          setScreen(saved.docs.length ? 'Reader' : 'Library');
+          close();
+          notify('Workspace restored');
+        }).catch((error) => notify(messages(error)));
       },
     });
   }
@@ -411,7 +515,20 @@ export default function App() {
       .catch(() => notify('The backup could not be exported.'));
   }
   function preference(prefs: Partial<Preferences>) {
-    update((previous) => ({ ...previous, prefs: { ...previous.prefs, ...prefs } }));
+    update((previous) => ({ ...previous, prefs: { ...previous.prefs, ...prefs } }), {
+      group: 'preferences:' + Object.keys(prefs).join(','),
+    });
+  }
+
+  function deleteFolder(path: string) {
+    const state = latest.current;
+    if (!state) return;
+    const name = folderLabel(path, state.folderNames);
+    update((previous) => removeFolder(previous, path), {
+      onSave: () => notify('Deleted folder “' + name + '”', true),
+    });
+    if (timer && state.docs.some((item) => item.id === timer.docId && isWithinFolder(folderPath(item), path)))
+      setTimer(undefined);
   }
 
   function deleteDoc(target: StudyDocument) {
@@ -421,34 +538,12 @@ export default function App() {
       detail: 'Delete “' + target.title + '” and its notes, flashcards, and study history from this device.',
       action: 'Delete document',
       run: () => {
-        const previous = latest.current!;
-        const selected =
-          previous.selected === target.id
-            ? (previous.docs.find((entry) => entry.id !== target.id)?.id ?? '')
-            : previous.selected;
-        update((value) => {
-          const progress = { ...value.progress };
-          delete progress[target.id];
-          return {
-            ...value,
-            selected,
-            progress,
-            docs: value.docs.filter((item) => item.id !== target.id),
-            annotations: value.annotations.filter((item) => item.docId !== target.id),
-            cards: value.cards.filter((item) => item.docId !== target.id),
-            collections: value.collections.map((item) => ({
-              ...item,
-              docIds: item.docIds.filter((id) => id !== target.id),
-            })),
-            reviewLog: value.reviewLog.filter((item) => item.docId !== target.id),
-            sessions: value.sessions.filter((item) => item.docId !== target.id),
-          };
+        update((value) => removeDocuments(value, new Set([target.id])), {
+          onSave: () => notify('Document deleted', true),
         });
         if (timer?.docId === target.id) setTimer(undefined);
-        if (selected && location.docId === target.id) openLocation(selected);
-        if (!selected) openLibrary();
+        if (!latest.current?.docs.length) openLibrary();
         close();
-        notify('Document deleted');
       },
     });
   }
@@ -517,7 +612,7 @@ export default function App() {
           <IconButton label="Open library menu" className="mobile-library" onClick={() => setMobile(!mobile)}>
             <Menu size={20} />
           </IconButton>
-          <button className="brand" onClick={() => openLibrary()}>
+          <button className="brand" aria-label="Quillfold" onClick={() => openLibrary()}>
             <span className="brand-logo">
               <BookOpenText size={19} strokeWidth={1.8} />
             </span>
@@ -528,11 +623,15 @@ export default function App() {
           {navigatorTabs}
         </nav>
         <div className="top-actions">
-          <button
-            className="global-search"
-            aria-label="Search workspace"
-            onClick={() => setPopup({ type: 'search' })}
-          >
+          <div className="edit-controls" role="group" aria-label="Workspace edit history">
+            <IconButton label="Undo workspace edit" disabled={!available.undo} onClick={() => replay('undo')}>
+              <Undo2 size={18} />
+            </IconButton>
+            <IconButton label="Redo workspace edit" disabled={!available.redo} onClick={() => replay('redo')}>
+              <Redo2 size={18} />
+            </IconButton>
+          </div>
+          <button className="global-search" aria-label="Search workspace" onClick={() => showSearch()}>
             <Search size={17} />
             <span>Search workspace</span>
             <kbd>
@@ -566,6 +665,8 @@ export default function App() {
             onImport={() => setPopup({ type: 'import' })}
             onClose={() => setMobile(false)}
             onSettings={() => setPopup({ type: 'settings' })}
+            update={update}
+            onDeleteFolder={deleteFolder}
           />
         )}
         <main className="main-area">
@@ -603,6 +704,7 @@ export default function App() {
           {screen === 'Reader' &&
             (doc ? (
               <Reader
+                article={article}
                 workspace={workspace}
                 doc={doc}
                 update={update}
@@ -615,6 +717,7 @@ export default function App() {
                 setFocus={setFocus}
                 onSettings={() => setPopup({ type: 'settings', appearance: true })}
                 onLibrary={() => openLibrary()}
+                onManage={() => setPopup({ type: 'manage', doc })}
                 onAnnotate={addAnnotation}
                 onCreateCard={showCard}
                 onEditNote={(note) => setPopup({ type: 'note', anchor: note.anchor, note })}
@@ -641,6 +744,7 @@ export default function App() {
               onManage={(value) => setPopup({ type: 'manage', doc: value })}
               update={update}
               onFilter={openLibrary}
+              onDeleteFolder={deleteFolder}
             />
           )}
           {screen === 'Revision' && (
@@ -690,12 +794,21 @@ export default function App() {
           onClose={close}
           navigate={openLocation}
           remember={(query) =>
-            update((previous) => ({
-              ...previous,
-              searches: [query.trim(), ...previous.searches.filter((term) => term !== query.trim())].slice(0, 12),
-            }))
+            update(
+              (previous) => ({
+                ...previous,
+                searches: [query.trim(), ...previous.searches.filter((term) => term !== query.trim())].slice(
+                  0,
+                  12,
+                ),
+              }),
+              { track: false },
+            )
           }
           actions={[
+            ...(screen === 'Reader' && doc
+              ? [{ title: 'Add comment to selection', run: () => addComment(popup.anchor) }]
+              : []),
             { title: 'Import materials', run: () => setPopup({ type: 'import' }) },
             { title: 'Open library', run: () => openLibrary() },
             { title: 'Open revision center', run: () => changeScreen('Revision') },
@@ -738,14 +851,16 @@ export default function App() {
                   kind: 'note',
                   createdAt: Date.now(),
                 };
-            update((previous) => ({
-              ...previous,
-              annotations: popup.note
-                ? previous.annotations.map((item) => (item.id === record.id ? record : item))
-                : [...previous.annotations, record],
-            }));
+            update(
+              (previous) => ({
+                ...previous,
+                annotations: popup.note
+                  ? previous.annotations.map((item) => (item.id === record.id ? record : item))
+                  : [...previous.annotations, record],
+              }),
+              { onSave: () => notify('Note saved') },
+            );
             close();
-            notify('Note saved');
           }}
           onDelete={
             popup.note
@@ -779,10 +894,18 @@ export default function App() {
             const fresh = fromText(path, source);
             if (workspace.docs.some((item) => item.id !== popup.doc.id && item.path === fresh.path))
               throw new Error('A document already uses that path.');
+            if (
+              fresh.path === popup.doc.path &&
+              source === popup.doc.source &&
+              tags.join(', ') === popup.doc.tags.join(', ')
+            ) {
+              close();
+              return;
+            }
             update((previous) => ({
               ...previous,
               docs: previous.docs.map((item) =>
-                item.id === popup.doc.id ? { ...fresh, id: item.id, tags } : item,
+                item.id === popup.doc.id ? preserveTitle(item, { ...item, ...fresh, id: item.id, tags }) : item,
               ),
             }));
             close();
@@ -811,6 +934,9 @@ export default function App() {
                 ['Search and commands', 'Ctrl / ⌘ + K'],
                 ['Search this document', 'Ctrl / ⌘ + F'],
                 ['Import materials', 'Ctrl / ⌘ + O'],
+                ['Undo edit', 'Ctrl / ⌘ + Z'],
+                ['Redo edit', 'Ctrl / ⌘ + Shift + Z'],
+                ['Comment on selected text', 'Ctrl / ⌘ + Alt + M'],
                 ['Previous section', 'Alt + ←'],
                 ['Next section', 'Alt + →'],
                 ['Close or exit focus', 'Esc'],
@@ -847,6 +973,11 @@ export default function App() {
         <div className="toast" role="status">
           <CircleCheck size={18} />
           <span>{notice}</span>
+          {noticeUndo && (
+            <button className="text-button" onClick={() => replay('undo')}>
+              Undo
+            </button>
+          )}
           <IconButton label="Dismiss message" onClick={() => setNotice('')}>
             <X size={15} />
           </IconButton>
@@ -872,72 +1003,4 @@ export default function App() {
   );
 }
 
-function Manage({
-  doc,
-  onSave,
-  onClose,
-  onDelete,
-}: {
-  doc: StudyDocument;
-  onSave: (path: string, source: string, tags: string[]) => void;
-  onClose: () => void;
-  onDelete: () => void;
-}) {
-  const [path, setPath] = useState(doc.path);
-  const [tags, setTags] = useState(doc.tags.join(', '));
-  const [source, setSource] = useState(doc.source);
-  const [error, setError] = useState('');
-  return (
-    <Modal title="Manage document" onClose={onClose} wide>
-      <form
-        className="dialog-form"
-        onSubmit={(event) => {
-          event.preventDefault();
-          try {
-            onSave(path, source, [
-              ...new Set(
-                tags
-                  .split(',')
-                  .map((tag) => tag.trim())
-                  .filter(Boolean),
-              ),
-            ]);
-          } catch (failure) {
-            setError((failure as Error).message);
-          }
-        }}
-      >
-        <label className="field">
-          Document path
-          <input required value={path} onChange={(event) => setPath(event.target.value)} />
-        </label>
-        <label className="field">
-          Tags
-          <input value={tags} onChange={(event) => setTags(event.target.value)} placeholder="architecture, exam" />
-        </label>
-        <label className="field">
-          Markdown source
-          <textarea
-            className="source-editor"
-            rows={10}
-            value={source}
-            onChange={(event) => setSource(event.target.value)}
-            required
-            dir="auto"
-          />
-        </label>
-        {error && (
-          <p className="form-error" role="alert">
-            {error}
-          </p>
-        )}
-        <div className="dialog-footer">
-          <button type="button" className="text-button danger" onClick={onDelete}>
-            Delete document
-          </button>
-          <button className="button primary">Save document</button>
-        </div>
-      </form>
-    </Modal>
-  );
-}
+const locationPath = () => window.location.pathname + window.location.search;

@@ -204,4 +204,5 @@ export const starter: Workspace = {
   scratchpad: '',
   checklist: [],
   collections: [],
+  folderNames: {},
 };

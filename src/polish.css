@@ -208,6 +208,14 @@
     animation: surface-in 130ms var(--ease-out) both;
   }
 
+  .margin-pin {
+    animation: note-pin-in 190ms var(--ease-out) both;
+  }
+
+  .note-composer .note-context {
+    animation: surface-in 180ms var(--ease-out) both;
+  }
+
   .toast {
     animation: toast-in 180ms var(--ease-out) both;
   }
@@ -218,6 +226,17 @@
 
   .library-sidebar.mobile-open {
     animation: library-in var(--settle) var(--ease-out) both;
+  }
+}
+
+@keyframes note-pin-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.9);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
   }
 }
 

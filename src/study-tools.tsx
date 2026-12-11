@@ -166,7 +166,7 @@ export function StudyTools({
               value={workspace.scratchpad}
               onChange={(e) => {
                 const scratchpad = e.target.value;
-                update((previous) => ({ ...previous, scratchpad }));
+                update((previous) => ({ ...previous, scratchpad }), { group: 'scratchpad' });
               }}
               placeholder="Keep a thought for later…"
             />

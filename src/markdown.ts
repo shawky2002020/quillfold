@@ -6,7 +6,7 @@ import remarkParse from 'remark-parse';
 import { unified } from 'unified';
 import { EXIT, visit } from 'unist-util-visit';
 import { parse } from 'yaml';
-import { basename, normalizePath, safeDecode, subject, type StudyDocument } from './model';
+import { basename, folderPath, normalizePath, safeDecode, type StudyDocument } from './model';
 
 export type Heading = { id: string; title: string; depth: number; line: number };
 const parser = unified().use(remarkParse).use(remarkGfm).use(remarkMath);
@@ -140,16 +140,19 @@ export function resolveReference(doc: StudyDocument, href: string, docs: StudyDo
       .slice(5)
       .toLocaleLowerCase()
       .replace(/\.(md|markdown)$/i, '');
+    const matches = (value: string) => value.toLocaleLowerCase() === name;
     const candidates = docs.filter((candidate) =>
       [
         candidate.path.replace(/\.(md|markdown)$/i, ''),
         basename(candidate.path).replace(/\.(md|markdown)$/i, ''),
         candidate.title,
-      ].some((value) => value.toLocaleLowerCase() === name),
+      ].some(matches),
     );
-    target = candidates.find((candidate) => subject(candidate) === subject(doc)) ?? candidates[0];
+    const aliases = docs.filter((candidate) => candidate.titleAliases?.some(matches));
+    const sameFolder = (candidate: StudyDocument) => folderPath(candidate) === folderPath(doc);
+    target = candidates.find(sameFolder) ?? aliases.find(sameFolder) ?? candidates[0] ?? aliases[0];
   } else if (path && !/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(path)) {
-    const resolved = normalizePath(path, doc.path.includes('/') ? subject(doc) : '');
+    const resolved = normalizePath(path, folderPath(doc));
     target = docs.find((candidate) =>
       [resolved, resolved + '.md', resolved + '.markdown'].includes(candidate.path),
     );

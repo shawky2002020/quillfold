@@ -1152,7 +1152,8 @@ progress::-moz-progress-bar {
   background: var(--mark);
   color: #425466;
   border: 1px solid #b5b8a9;
-  border-radius: 50%;
+  border-radius: 5px 5px 9px 5px;
+  box-shadow: 0 2px 4px #462e1230;
 }
 .margin-pin:not(:disabled):hover {
   background: var(--mark);
@@ -1440,6 +1441,22 @@ progress::-moz-progress-bar {
 .selection-toolbar .icon-button {
   width: 27px;
   height: 29px;
+}
+.selection-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 30px;
+  padding: 4px 8px;
+  border: 1px solid #ddd0a4;
+  border-radius: 6px;
+  background: #faf0c8;
+  color: #594719;
+  font-size: 12px;
+  font-weight: 700;
+}
+.selection-note:hover {
+  background: #f5e6b0;
 }
 .selection-card {
   font-size: 12px;

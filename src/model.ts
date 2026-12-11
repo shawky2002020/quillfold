@@ -17,6 +17,8 @@ const documentSchema = z.object({
   id: z.string().min(1),
   path: z.string().min(1),
   title: z.string().min(1),
+  renamed: z.boolean().optional(),
+  titleAliases: z.array(z.string()).optional(),
   source: z.string(),
   tags: z.array(z.string()),
   updatedAt: z.number(),
@@ -115,6 +117,7 @@ export const workspaceSchema = z.object({
   collections: z
     .array(z.object({ id: z.string(), name: z.string().min(1), docIds: z.array(z.string()) }))
     .default([]),
+  folderNames: z.record(z.string(), z.string().min(1)).default({}),
 });
 
 export type Workspace = z.infer<typeof workspaceSchema>;
@@ -131,11 +134,21 @@ export const assetDataUrl = (asset: Asset) =>
   /^[a-z]+\/[a-z0-9.+-]+$/.test(asset.type) && asset.data.startsWith('data:' + asset.type + ';base64,')
     ? asset.data
     : undefined;
-export type Update = (operation: (workspace: Workspace) => Workspace) => void;
+export type Update = (
+  operation: (workspace: Workspace) => Workspace,
+  options?: { track?: false; group?: string; onSave?: () => void },
+) => void;
 
 export const emptyProgress: DocumentProgress = { section: '', ratio: 0, visited: [], mastery: {}, updatedAt: 0 };
-export const subject = (doc: StudyDocument) => doc.path.split('/').slice(0, -1).join('/') || 'Unfiled';
+export const folderPath = (doc: StudyDocument) => doc.path.split('/').slice(0, -1).join('/');
 export const basename = (path: string) => path.split('/').at(-1) || path;
+
+export function folderLabel(path: string, names: Workspace['folderNames'], hierarchy = true) {
+  const name = (key: string) => (Object.hasOwn(names, key) ? names[key] : basename(key) || 'Unfiled');
+  if (!path || !hierarchy) return name(path);
+  const parts = path.split('/');
+  return parts.map((_, i) => name(parts.slice(0, i + 1).join('/'))).join(' / ');
+}
 
 export function normalizePath(value: string, base = '') {
   const parts = value.startsWith('/') ? [] : base.split('/').filter(Boolean);

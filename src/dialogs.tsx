@@ -9,6 +9,7 @@ import {
   Image,
   Keyboard,
   Pencil,
+  StickyNote,
   MonitorDown,
   Upload,
 } from 'lucide-react';
@@ -407,21 +408,34 @@ export function NoteDialog({
 }) {
   const [text, setText] = useState(note?.note ?? '');
   const [color, setColor] = useState<Annotation['color']>(note?.color ?? 'yellow');
+  const needsText = !note || note.kind === 'note';
+  const canSave = !needsText || Boolean(text.trim());
   return (
-    <Modal title={note ? 'Edit study note' : 'Add a margin note'} onClose={onClose}>
+    <Modal title={note ? 'Edit study note' : 'Add a margin note'} onClose={onClose} className="note-composer">
       <form
         className="dialog-form"
         onSubmit={(e) => {
           e.preventDefault();
-          onSave(text.trim(), color);
+          if (canSave) onSave(text.trim(), color);
         }}
       >
-        <blockquote className={'note-preview mark-' + color} dir="auto">
-          {anchor.quote}
-        </blockquote>
-        <label className="field">
+        <div className={'note-context mark-' + color}>
+          <StickyNote size={19} aria-hidden="true" />
+          <blockquote className="note-preview" dir="auto">
+            {anchor.quote}
+          </blockquote>
+        </div>
+        <label className={'field note-paper mark-' + color}>
           Your note
-          <textarea rows={4} dir="auto" autoFocus value={text} onChange={(e) => setText(e.target.value)} />
+          <textarea
+            rows={4}
+            dir="auto"
+            autoFocus
+            value={text}
+            required={needsText}
+            placeholder="Write a thought or question…"
+            onChange={(e) => setText(e.target.value)}
+          />
         </label>
         <label className="field">
           Color
@@ -441,8 +455,13 @@ export function NoteDialog({
               </button>
             )}
           </div>
-          <button className="button primary">Save note</button>
+          <button className="button primary" disabled={!canSave}>
+            Save note
+          </button>
         </div>
+        <p className="note-storage">
+          <HardDrive size={13} /> Saves on this device
+        </p>
       </form>
     </Modal>
   );

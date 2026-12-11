@@ -1,4 +1,13 @@
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type CSSProperties,
+  type RefObject,
+} from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -28,9 +37,10 @@ import { analyze } from './markdown';
 import {
   dateLabel,
   emptyProgress,
+  folderLabel,
+  folderPath,
   highlightColors,
   masteryLevels,
-  subject,
   type Anchor,
   type Annotation,
   type StudyDocument,
@@ -43,6 +53,7 @@ import { Empty, IconButton, copyText } from './ui';
 export type Location = { docId: string; section?: string; marker: number };
 
 export function Reader({
+  article,
   workspace,
   doc,
   location,
@@ -55,6 +66,7 @@ export function Reader({
   setFocus,
   onSettings,
   onLibrary,
+  onManage,
   onAnnotate,
   onCreateCard,
   onEditNote,
@@ -63,6 +75,7 @@ export function Reader({
   selection,
   setSelection,
 }: {
+  article: RefObject<HTMLElement | null>;
   workspace: Workspace;
   doc: StudyDocument;
   location: Location;
@@ -75,6 +88,7 @@ export function Reader({
   setFocus: (value: boolean) => void;
   onSettings: () => void;
   onLibrary: () => void;
+  onManage: () => void;
   onAnnotate: (anchor: Anchor, kind: Annotation['kind'], color?: Annotation['color']) => void;
   onCreateCard: (anchor?: Anchor) => void;
   onEditNote: (note: Annotation) => void;
@@ -85,9 +99,10 @@ export function Reader({
 }) {
   const { headings, minutes } = analyze(doc);
   const prefs = workspace.prefs;
+  const folder = folderPath(doc);
+  const folderName = folderLabel(folder, workspace.folderNames);
   const progress = workspace.progress[doc.id] ?? emptyProgress;
   const scroller = useRef<HTMLDivElement>(null);
-  const article = useRef<HTMLElement>(null);
   const lastProgress = useRef(progress);
   const pendingScroll = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const scrollFrame = useRef<number | undefined>(undefined);
@@ -137,7 +152,7 @@ export function Reader({
   }, [current]);
   useLayoutEffect(() => {
     headingNodes.current = Array.from(article.current?.querySelectorAll<HTMLElement>('[id^="section-"]') ?? []);
-  }, [doc, onlySection]);
+  }, [article, doc, onlySection]);
   useLayoutEffect(() => {
     lastProgress.current = progress;
   }, [progress]);
@@ -180,26 +195,30 @@ export function Reader({
       observer.disconnect();
       if (typeof Highlight !== 'undefined' && CSS.highlights) CSS.highlights.clear();
     };
-  }, [doc, notes, onlySection]);
+  }, [article, doc, notes, onlySection]);
 
   useEffect(() => {
     if (onlySection && current) {
-      update((previous) => {
-        const existing = previous.progress[doc.id] ?? emptyProgress;
-        if (existing.section === current && existing.visited.includes(current)) return previous;
-        return {
-          ...previous,
-          progress: {
-            ...previous.progress,
-            [doc.id]: {
-              ...existing,
-              section: current,
-              visited: [...new Set([...existing.visited, current])],
-              updatedAt: Date.now(),
+      update(
+        (previous) => {
+          if (!previous.docs.some((item) => item.id === doc.id)) return previous;
+          const existing = previous.progress[doc.id] ?? emptyProgress;
+          if (existing.section === current && existing.visited.includes(current)) return previous;
+          return {
+            ...previous,
+            progress: {
+              ...previous.progress,
+              [doc.id]: {
+                ...existing,
+                section: current,
+                visited: [...new Set([...existing.visited, current])],
+                updatedAt: Date.now(),
+              },
             },
-          },
-        };
-      });
+          };
+        },
+        { track: false },
+      );
     }
   }, [onlySection, current, update, doc.id]);
 
@@ -241,7 +260,7 @@ export function Reader({
       if (timer) clearTimeout(timer);
       document.removeEventListener('selectionchange', showSelection);
     };
-  }, [setSelection, doc.id]);
+  }, [article, setSelection, doc.id]);
 
   function onScroll() {
     if (scrollFrame.current !== undefined) return;
@@ -272,23 +291,27 @@ export function Reader({
     if (pendingScroll.current) clearTimeout(pendingScroll.current);
     pendingScroll.current = setTimeout(() => {
       const seen = nodes.slice(0, start).map((heading) => heading.id.slice(8));
-      update((previous) => {
-        const existing = previous.progress[doc.id] ?? emptyProgress;
-        const visited = [...new Set([...existing.visited, ...seen])];
-        return {
-          ...previous,
-          progress: {
-            ...previous.progress,
-            [doc.id]: {
-              ...existing,
-              ratio: Math.min(1, Math.max(0, ratio)),
-              section,
-              visited,
-              updatedAt: Date.now(),
+      update(
+        (previous) => {
+          if (!previous.docs.some((item) => item.id === doc.id)) return previous;
+          const existing = previous.progress[doc.id] ?? emptyProgress;
+          const visited = [...new Set([...existing.visited, ...seen])];
+          return {
+            ...previous,
+            progress: {
+              ...previous.progress,
+              [doc.id]: {
+                ...existing,
+                ratio: Math.min(1, Math.max(0, ratio)),
+                section,
+                visited,
+                updatedAt: Date.now(),
+              },
             },
-          },
-        };
-      });
+          };
+        },
+        { track: false },
+      );
     }, 150);
   }
 
@@ -343,12 +366,15 @@ export function Reader({
             </button>
             <ChevronRight size={13} />
             <button className="text-button crumb-folder" onClick={onLibrary}>
-              {subject(doc)}
+              {folderName}
             </button>
             <ChevronRight size={13} />
             <span>{doc.title}</span>
           </div>
           <div className="reader-actions">
+            <IconButton label="Edit document" onClick={onManage}>
+              <PencilLine size={17} />
+            </IconButton>
             <IconButton
               label="Copy section link"
               className="optional-action"
@@ -438,13 +464,13 @@ export function Reader({
           >
             <header className="paper-header">
               <div className="chapter-label">
-                <BookOpen size={15} /> {subject(doc)}
+                <BookOpen size={15} /> {folderName}
                 {doc.sample && (
                   <>
                     <span> / </span> Chapter{' '}
                     {String(
                       workspace.docs
-                        .filter((item) => subject(item) === subject(doc))
+                        .filter((item) => folderPath(item) === folder)
                         .findIndex((item) => item.id === doc.id) + 1,
                     ).padStart(2, '0')}
                   </>
@@ -473,18 +499,17 @@ export function Reader({
               navigate={navigate}
               notify={notify}
             />
-            {prefs.handwritten &&
-              marginNotes.map(({ note, top }) => (
-                <IconButton
-                  key={note.id}
-                  className={'margin-pin mark-' + note.color}
-                  style={{ top }}
-                  label={'Open margin note · ' + note.note.slice(0, 70)}
-                  onClick={() => onEditNote(note)}
-                >
-                  <StickyNote size={13} />
-                </IconButton>
-              ))}
+            {marginNotes.map(({ note, top }) => (
+              <IconButton
+                key={note.id}
+                className={'margin-pin mark-' + note.color}
+                style={{ top }}
+                label={'Open margin note · ' + note.note.slice(0, 70)}
+                onClick={() => onEditNote(note)}
+              >
+                <StickyNote size={13} />
+              </IconButton>
+            ))}
             <div className="paper-footer" data-study-control>
               <label className="mastery-label">
                 <span>Section mastery</span>
@@ -712,12 +737,13 @@ export function Reader({
                 <input
                   type="checkbox"
                   checked={prefs.sectionMode}
-                  onChange={(event) =>
+                  onChange={(event) => {
+                    const sectionMode = event.target.checked;
                     update((previous) => ({
                       ...previous,
-                      prefs: { ...previous.prefs, sectionMode: event.target.checked },
-                    }))
-                  }
+                      prefs: { ...previous.prefs, sectionMode },
+                    }));
+                  }}
                 />{' '}
                 Study one section at a time
               </label>
@@ -787,9 +813,17 @@ export function Reader({
               <IconButton label="Underline selection" onClick={() => add('underline')}>
                 <Underline size={16} />
               </IconButton>
-              <IconButton label="Add a note" onClick={() => add('note')}>
+              <button
+                type="button"
+                className="selection-note"
+                aria-label="Add a note"
+                title="Add a note (Ctrl or Command + Alt + M)"
+                aria-keyshortcuts="Control+Alt+M Meta+Alt+M"
+                onClick={() => add('note')}
+              >
                 <StickyNote size={16} />
-              </IconButton>
+                <span>Note</span>
+              </button>
               <IconButton label="Bookmark selection" onClick={() => add('bookmark')}>
                 <Bookmark size={16} />
               </IconButton>
