@@ -17,6 +17,7 @@ Quillfold gives your technical notes a place to be read closely. Open a Markdown
 | <img src="docs/preview/desktop.png" alt="Desktop reader with the library, diagram, and section outline visible" width="680"> | <img src="docs/preview/phone.png" alt="Phone reader with notebook content and thumb-reachable navigation" width="230"> |
 
 - **Bring your materials.** Import Markdown, folders, and ZIP files with relative links, images, and attachments.
+- **Organize the library.** Click a folder heading or use the pencil beside any folder, document, or collection. The trash button removes the folder and its contents in one step. Undo restores the documents and study records.
 - **Read and mark passages.** Use the section outline, paper and type settings, bookmarks, highlights, and margin notes. Mermaid, KaTeX, code, and Arabic and English text render in the reader.
 - **Review what you read.** Create recall cards, rate reviews, and set concept mastery independently of reading progress.
 - **Keep a portable copy.** Export your full workspace as JSON, then restore through **Settings → Workspace**.
@@ -49,6 +50,10 @@ npm run preview
 - **Deployment:** Vercel builds the connected GitHub repository on pushes to `main` and serves the production site at [quillfold-eta.vercel.app](https://quillfold-eta.vercel.app/).
 
 ## In the margins
+
+Select a passage and tap **Note**, press **Ctrl / ⌘ + Alt + M**, or run **Add comment to selection** from Search. Open a saved note from its margin pin or the reader’s **Notes** panel.
+
+Use the undo and redo arrows in the app header for saved changes. **Ctrl / ⌘ + Z** undoes an edit, and **Ctrl / ⌘ + Shift + Z** redoes it. The Markdown editor has separate arrows for unsaved drafts. Edit history lasts until you reload, close the app, or restore a backup.
 
 Quillfold keeps Markdown, attachments, and study records in versioned IndexedDB storage. It uses remark and rehype for sanitized Markdown, loads Mermaid and highlighting near the reading viewport, and builds larger search indexes in a worker. Markdown files stay separate from annotations. After edits, unresolved quotes can be reattached from Notes.
 

@@ -35,6 +35,69 @@ async function selectText(page: Page, text: string) {
   }, text);
 }
 
+test('undoes and redoes inline names, draft changes, and one-click folder removal', async ({ page }) => {
+  await page.goto('/');
+  const main = page.getByRole('main');
+  const undo = page.getByRole('button', { name: 'Undo workspace edit' });
+  const redo = page.getByRole('button', { name: 'Redo workspace edit' });
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Library' }).click();
+  await main.getByRole('button', { name: 'System Design', exact: true }).click();
+  await main.getByRole('textbox', { name: 'New name for System Design' }).fill('Systems');
+  await page.keyboard.press('Enter');
+  await expect(main.getByRole('heading', { name: 'Systems', exact: true })).toBeVisible();
+  await main.getByRole('button', { name: 'Rename Distributed Systems', exact: true }).click();
+  await main.getByRole('textbox', { name: 'New name for Distributed Systems' }).fill('Distributed notes');
+  await main.getByRole('button', { name: 'Save name' }).click();
+  await expect(main.getByRole('button', { name: /Distributed notes.*min read/ })).toBeVisible();
+  await undo.click();
+  await expect(main.getByRole('button', { name: /Distributed Systems.*min read/ })).toBeVisible();
+  await redo.click();
+  await main.getByRole('button', { name: /Distributed notes.*min read/ }).click();
+  await page.getByRole('button', { name: 'Edit document', exact: true }).click();
+  const source = page.getByRole('textbox', { name: 'Markdown source' });
+  const original = await source.inputValue();
+  await source.fill('# Edited Markdown\n\nCheck draft history.');
+  await source.press('Control+z');
+  await expect(source).toHaveValue(original);
+  await page.getByRole('button', { name: 'Redo draft edit' }).click();
+  await page.getByRole('button', { name: 'Save document' }).click();
+  await expect(page.getByRole('heading', { name: 'Edited Markdown' })).toBeVisible();
+  await undo.click();
+  await expect(page.getByRole('heading', { name: 'Distributed Systems', exact: true })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Main navigation' }).getByRole('button', { name: 'Library' }).click();
+  await main.getByRole('button', { name: 'Delete folder Systems', exact: true }).click();
+  await expect(main.getByRole('heading', { name: 'Systems', exact: true })).toHaveCount(0);
+  await page.getByRole('status').getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(main.getByRole('button', { name: /Distributed notes.*min read/ })).toBeVisible();
+  await redo.click();
+  await expect(main.getByRole('heading', { name: 'Systems', exact: true })).toHaveCount(0);
+});
+
+test('adds a local sticky note with the shortcut and a second note from Search', async ({ page }) => {
+  await page.goto('/');
+  await expect(page.getByRole('heading', { name: 'Distributed Systems', exact: true })).toBeVisible();
+  await selectText(page, 'keeping shared state consistent');
+  await page.keyboard.press('Control+Alt+m');
+  await expect(page.getByRole('dialog')).toContainText('keeping shared state consistent');
+  await page.getByLabel('Your note').fill('Check the consistency trade-off.');
+  await page.getByRole('button', { name: 'Save note' }).click();
+  await expect(page.getByRole('button', { name: /Open margin note.*consistency trade-off/ })).toBeVisible();
+  await selectText(page, 'network latency');
+  await page.keyboard.press('Control+k');
+  await page.getByPlaceholder('Find a term, note, or flashcard…').fill('Add comment');
+  await page.getByRole('button', { name: /Add comment to selection/ }).click();
+  await expect(page.getByRole('dialog')).toContainText('network latency');
+  await page.getByLabel('Your note').fill('Relate latency to tail behavior.');
+  await page.getByRole('button', { name: 'Save note' }).click();
+  await page.getByRole('button', { name: 'Undo workspace edit' }).click();
+  await page.getByRole('button', { name: 'Redo workspace edit' }).click();
+  await expect(page.getByRole('status')).toContainText('Edit redone');
+  await page.reload();
+  await page.getByRole('button', { name: /Notes/ }).click();
+  await expect(page.getByText('Check the consistency trade-off.')).toBeVisible();
+  await expect(page.getByText('Relate latency to tail behavior.')).toBeVisible();
+});
+
 test('imports, highlights, creates and reviews a card, restores reading and exports a backup', async ({
   page,
   browser,

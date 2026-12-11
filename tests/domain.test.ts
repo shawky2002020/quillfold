@@ -2,8 +2,18 @@ import 'fake-indexeddb/auto';
 import { describe, expect, it } from 'vitest';
 import { ZipWriter, BlobWriter, TextReader } from '@zip.js/zip.js';
 import { duplicateCount, fromText, intakeFiles, mergeIntake } from '../src/importer';
+import { replayChanges, workspaceChanges } from '../src/edit-history';
+import { removeFolder, renameDocument, renameFolder } from '../src/library-edits';
 import { analyze, contentSlice, prepareMarkdown, resolveReference } from '../src/markdown';
-import { emptyProgress, locateAnchor, newCard, normalizePath, rateCard } from '../src/model';
+import {
+  emptyProgress,
+  folderLabel,
+  locateAnchor,
+  newCard,
+  normalizePath,
+  rateCard,
+  type Workspace,
+} from '../src/model';
 import { parseWorkspace, StudyDatabase } from '../src/persistence';
 import { buildIndex, findResults } from '../src/search-index';
 import { starter } from '../src/samples';
@@ -150,5 +160,59 @@ describe('study records', () => {
     });
     expect(await database.documents.count()).toBe(starter.docs.length);
     await database.delete();
+  });
+});
+
+describe('library editing history', () => {
+  it('keeps imported paths and existing links usable after renaming and reimporting', () => {
+    let workspace = starter;
+    const update = (operation: (state: Workspace) => Workspace) => {
+      workspace = operation(workspace);
+    };
+    renameFolder(update, 'Backend Engineering', 'Backend');
+    renameDocument(update, 'api', 'Web interfaces');
+    const original = starter.docs.find((doc) => doc.id === 'api')!;
+    const fresh = fromText(original.path, '# Updated API notes');
+    workspace = mergeIntake(workspace, { docs: [fresh], assets: [], errors: [] }, 'update').workspace;
+    expect(folderLabel(original.path.split('/')[0], workspace.folderNames)).toBe('Backend');
+    expect(resolveReference(starter.docs[0], 'wiki/API%20Design', workspace.docs).doc).toMatchObject({
+      id: original.id,
+      path: original.path,
+      title: 'Web interfaces',
+      source: fresh.source,
+    });
+    expect(resolveReference(starter.docs[0], 'wiki/Web%20interfaces', workspace.docs).doc?.id).toBe(original.id);
+  });
+
+  it('restores a deleted folder and descendants with their study records and latest reading position', () => {
+    const doc = fromText('System Design/Week 1/lab.md', '# Lab');
+    const unrelated = fromText('System Design Beyond/reference.md', '# Reference');
+    const root = fromText('root.md', '# Root');
+    const card = newCard(doc.id, 'lab', 'Q', 'A', 'Q&A');
+    const original = {
+      ...starter,
+      docs: [...starter.docs, doc, unrelated, root],
+      cards: [card],
+      folderNames: { 'System Design': 'Systems', 'System Design/Week 1': 'Labs', '': 'Inbox' },
+      progress: { [doc.id]: { ...emptyProgress, ratio: 0.1 } },
+      collections: [{ id: 'labs', name: 'Labs', docIds: [doc.id, root.id] }],
+    };
+    expect(removeFolder(original, '').docs).toEqual(original.docs.filter((item) => item.id !== root.id));
+    const deleted = removeFolder(original, 'System Design');
+    expect(deleted.docs).toContain(unrelated);
+    expect(deleted.docs).not.toContain(doc);
+    expect(deleted.cards).toEqual([]);
+    const changes = workspaceChanges(original, deleted);
+    const restored = replayChanges({ ...deleted, searches: ['continued study'] }, changes, 'undo').next;
+    expect(restored).toMatchObject({
+      cards: [card],
+      folderNames: original.folderNames,
+      collections: original.collections,
+      searches: ['continued study'],
+    });
+    const read = { ...restored, progress: { [doc.id]: { ...emptyProgress, ratio: 0.8 } } };
+    const redone = replayChanges(read, changes, 'redo');
+    expect(redone.next.progress[doc.id]).toBeUndefined();
+    expect(replayChanges(redone.next, redone.changes, 'undo').next.progress[doc.id].ratio).toBe(0.8);
   });
 });
