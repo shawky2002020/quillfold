@@ -1,0 +1,6 @@
+{
+  "identifier": "main-window",
+  "description": "Open external links in the user's system browser.",
+  "windows": ["main"],
+  "permissions": ["opener:allow-default-urls"]
+}
