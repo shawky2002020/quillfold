@@ -44,7 +44,7 @@ import {
   type Update,
   type Workspace,
 } from './model';
-import { download, loadWorkspace, parseWorkspace } from './persistence';
+import { download, loadWorkspace, parseWorkspace, WorkspaceDataError } from './persistence';
 import { Reader, type Location } from './reader';
 import { Progress, Revision } from './review';
 import { starter } from './samples';
@@ -214,7 +214,15 @@ export default function App() {
       .then((value) => {
         if (live) installState(value);
       })
-      .catch(() => {
+      .catch((error: unknown) => {
+        console.error(
+          'Quillfold startup:',
+          error instanceof WorkspaceDataError
+            ? error.message
+            : error instanceof Error
+              ? error.name
+              : 'Unknown storage error',
+        );
         if (live)
           setLoadError(
             'The local workspace could not be opened. Check that this browser allows site storage, then reload.',

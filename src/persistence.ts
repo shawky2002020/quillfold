@@ -13,6 +13,7 @@ import {
 type WorkspaceRow = { key: string; value: unknown };
 type RecordData = Omit<Workspace, 'docs' | 'assets'>;
 type StoredRecord = { state: RecordData; libraryRevision: string; docOrder: string[] };
+export class WorkspaceDataError extends Error {}
 export class StudyDatabase extends Dexie {
   workspaces!: Table<WorkspaceRow, string>;
   documents!: Table<StudyDocument, string>;
@@ -50,7 +51,8 @@ export class StudyDatabase extends Dexie {
 }
 
 export function parseWorkspace(value: unknown): Workspace {
-  if (!value || typeof value !== 'object') throw new Error('This file does not contain a Quillfold workspace.');
+  if (!value || typeof value !== 'object')
+    throw new WorkspaceDataError('This file does not contain a Quillfold workspace.');
   const legacy = value as Record<string, unknown>;
   if (legacy.version === 1) {
     value = {
@@ -63,29 +65,42 @@ export function parseWorkspace(value: unknown): Workspace {
     };
   }
   const result = workspaceSchema.safeParse(value);
-  if (!result.success) throw new Error('The backup uses an unsupported version or contains invalid data.');
+  if (!result.success) {
+    const fields = [...new Set(result.error.issues.map((issue) => String(issue.path[0] ?? 'workspace')))];
+    throw new WorkspaceDataError(
+      'The backup uses an unsupported version or contains invalid data. Affected fields: ' + fields.join(', '),
+    );
+  }
   const workspace = result.data;
   const docIds = new Set(workspace.docs.map((doc) => doc.id));
   const unique = (values: string[]) => new Set(values).size === values.length;
   const validPaths = (values: string[]) => values.every((path) => path === normalizePath(path)) && unique(values);
-  if (
-    !unique(workspace.docs.map((doc) => doc.id)) ||
-    !unique(workspace.cards.map((card) => card.id)) ||
-    !unique(workspace.annotations.map((note) => note.id)) ||
-    !validPaths(workspace.docs.map((doc) => doc.path)) ||
-    !validPaths(workspace.assets.map((asset) => asset.path)) ||
-    workspace.assets.some((asset) => !assetDataUrl(asset)) ||
-    [...workspace.annotations, ...workspace.cards, ...workspace.sessions].some(
-      (record) => !docIds.has(record.docId),
-    ) ||
-    !unique(workspace.collections.map((collection) => collection.id)) ||
-    workspace.collections.some(
-      (collection) => !unique(collection.docIds) || collection.docIds.some((id) => !docIds.has(id)),
-    ) ||
-    Object.keys(workspace.progress).some((key) => !docIds.has(key)) ||
-    (workspace.selected && !docIds.has(workspace.selected))
-  ) {
-    throw new Error('The backup contains duplicate or missing workspace references.');
+  const failed = Object.entries({
+    documents: !unique(workspace.docs.map((doc) => doc.id)) || !validPaths(workspace.docs.map((doc) => doc.path)),
+    attachments:
+      !validPaths(workspace.assets.map((asset) => asset.path)) ||
+      workspace.assets.some((asset) => !assetDataUrl(asset)),
+    cards:
+      !unique(workspace.cards.map((card) => card.id)) ||
+      workspace.cards.some((record) => !docIds.has(record.docId)),
+    annotations:
+      !unique(workspace.annotations.map((note) => note.id)) ||
+      workspace.annotations.some((record) => !docIds.has(record.docId)),
+    sessions: workspace.sessions.some((record) => !docIds.has(record.docId)),
+    collections:
+      !unique(workspace.collections.map((collection) => collection.id)) ||
+      workspace.collections.some(
+        (collection) => !unique(collection.docIds) || collection.docIds.some((id) => !docIds.has(id)),
+      ),
+    progress: Object.keys(workspace.progress).some((id) => !docIds.has(id)),
+    selection: Boolean(workspace.selected && !docIds.has(workspace.selected)),
+  })
+    .filter(([, invalid]) => invalid)
+    .map(([field]) => field);
+  if (failed.length) {
+    throw new WorkspaceDataError(
+      'The backup contains duplicate or missing workspace references. Affected fields: ' + failed.join(', '),
+    );
   }
   return workspace;
 }
@@ -97,10 +112,10 @@ let libraryCache: { revision: string; docs: StudyDocument[]; assets: Asset[] } |
 async function materialize(row: WorkspaceRow) {
   const record = row.value as StoredRecord;
   if (!record?.libraryRevision || !record.state || !Array.isArray(record.docOrder))
-    throw new Error('The workspace metadata is invalid.');
+    throw new WorkspaceDataError('The workspace metadata is invalid.');
   if (libraryCache?.revision !== record.libraryRevision) {
     const [ordered, assets] = await Promise.all([db.documents.bulkGet(record.docOrder), db.attachments.toArray()]);
-    if (ordered.some((item) => !item)) throw new Error('A stored document is missing.');
+    if (ordered.some((item) => !item)) throw new WorkspaceDataError('A stored document is missing.');
     libraryCache = { revision: record.libraryRevision, docs: ordered as StudyDocument[], assets };
   }
   return {
