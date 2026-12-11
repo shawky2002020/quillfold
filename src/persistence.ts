@@ -1,0 +1,179 @@
+import Dexie, { type Table } from 'dexie';
+import {
+  type Asset,
+  type StudyDocument,
+  type Workspace,
+  assetDataUrl,
+  defaults,
+  normalizePath,
+  workspaceSchema,
+} from './model';
+
+type WorkspaceRow = { key: string; value: unknown };
+type RecordData = Omit<Workspace, 'docs' | 'assets'>;
+type StoredRecord = { state: RecordData; libraryRevision: string; docOrder: string[] };
+export class StudyDatabase extends Dexie {
+  workspaces!: Table<WorkspaceRow, string>;
+  documents!: Table<StudyDocument, string>;
+  attachments!: Table<Asset, string>;
+
+  constructor(name = 'StudyCanvas') {
+    super(name);
+    this.version(1).stores({ workspaces: 'key' });
+    this.version(2)
+      .stores({ workspaces: 'key' })
+      .upgrade((transaction) =>
+        transaction
+          .table('workspaces')
+          .toCollection()
+          .modify((row) => {
+            row.value = parseWorkspace(row.value);
+          }),
+      );
+    this.version(3)
+      .stores({ workspaces: 'key', documents: 'id', attachments: 'path' })
+      .upgrade(async (transaction) => {
+        const row = await transaction.table<WorkspaceRow>('workspaces').get('current');
+        if (!row) return;
+        const { docs, assets, ...state } = parseWorkspace(row.value);
+        const value: StoredRecord = {
+          state,
+          libraryRevision: crypto.randomUUID(),
+          docOrder: docs.map((doc) => doc.id),
+        };
+        await transaction.table('documents').bulkPut(docs);
+        await transaction.table('attachments').bulkPut(assets);
+        await transaction.table('workspaces').put({ ...row, value });
+      });
+  }
+}
+
+export function parseWorkspace(value: unknown): Workspace {
+  if (!value || typeof value !== 'object') throw new Error('This file does not contain a StudyCanvas workspace.');
+  const legacy = value as Record<string, unknown>;
+  if (legacy.version === 1) {
+    value = {
+      searches: [],
+      scratchpad: '',
+      checklist: [],
+      ...legacy,
+      version: 2,
+      prefs: { ...defaults, ...(legacy.prefs as object | undefined) },
+    };
+  }
+  const result = workspaceSchema.safeParse(value);
+  if (!result.success) throw new Error('The backup uses an unsupported version or contains invalid data.');
+  const workspace = result.data;
+  const docIds = new Set(workspace.docs.map((doc) => doc.id));
+  const unique = (values: string[]) => new Set(values).size === values.length;
+  const validPaths = (values: string[]) => values.every((path) => path === normalizePath(path)) && unique(values);
+  if (
+    !unique(workspace.docs.map((doc) => doc.id)) ||
+    !unique(workspace.cards.map((card) => card.id)) ||
+    !unique(workspace.annotations.map((note) => note.id)) ||
+    !validPaths(workspace.docs.map((doc) => doc.path)) ||
+    !validPaths(workspace.assets.map((asset) => asset.path)) ||
+    workspace.assets.some((asset) => !assetDataUrl(asset)) ||
+    [...workspace.annotations, ...workspace.cards, ...workspace.sessions].some(
+      (record) => !docIds.has(record.docId),
+    ) ||
+    !unique(workspace.collections.map((collection) => collection.id)) ||
+    workspace.collections.some(
+      (collection) => !unique(collection.docIds) || collection.docIds.some((id) => !docIds.has(id)),
+    ) ||
+    Object.keys(workspace.progress).some((key) => !docIds.has(key)) ||
+    (workspace.selected && !docIds.has(workspace.selected))
+  ) {
+    throw new Error('The backup contains duplicate or missing workspace references.');
+  }
+  return workspace;
+}
+
+export const db = new StudyDatabase();
+const key = 'current';
+let libraryCache: { revision: string; docs: StudyDocument[]; assets: Asset[] } | undefined;
+
+async function materialize(row: WorkspaceRow) {
+  const record = row.value as StoredRecord;
+  if (!record?.libraryRevision || !record.state || !Array.isArray(record.docOrder))
+    throw new Error('The workspace metadata is invalid.');
+  if (libraryCache?.revision !== record.libraryRevision) {
+    const [ordered, assets] = await Promise.all([db.documents.bulkGet(record.docOrder), db.attachments.toArray()]);
+    if (ordered.some((item) => !item)) throw new Error('A stored document is missing.');
+    libraryCache = { revision: record.libraryRevision, docs: ordered as StudyDocument[], assets };
+  }
+  return {
+    record,
+    workspace: {
+      ...record.state,
+      collections: record.state.collections ?? [],
+      docs: libraryCache.docs,
+      assets: libraryCache.assets,
+    },
+  };
+}
+
+export async function loadWorkspace(fallback: Workspace) {
+  const workspace = await db.transaction('rw', db.workspaces, db.documents, db.attachments, async () => {
+    const row = await db.workspaces.get(key);
+    if (row) return (await materialize(row)).workspace;
+    const { docs, assets, ...state } = fallback;
+    const value: StoredRecord = {
+      state,
+      libraryRevision: crypto.randomUUID(),
+      docOrder: docs.map((doc) => doc.id),
+    };
+    await db.documents.bulkPut(docs);
+    await db.attachments.bulkPut(assets);
+    await db.workspaces.put({ key, value });
+    return fallback;
+  });
+  return parseWorkspace(workspace);
+}
+
+export async function saveWorkspace(operation: (previous: Workspace) => Workspace) {
+  const commit = await db.transaction('rw', db.workspaces, db.documents, db.attachments, async () => {
+    const row = await db.workspaces.get(key);
+    if (!row) throw new Error('The workspace is unavailable.');
+    const { record, workspace } = await materialize(row);
+    const next = operation(workspace);
+    if (next === workspace) return { record, next };
+    const { docs, assets, ...state } = next;
+    const docsChanged =
+      docs.length !== workspace.docs.length || docs.some((entry, i) => entry !== workspace.docs[i]);
+    const assetsChanged =
+      assets.length !== workspace.assets.length || assets.some((entry, i) => entry !== workspace.assets[i]);
+    if (docsChanged) {
+      const old = new Map(workspace.docs.map((doc) => [doc.id, doc]));
+      const write = docs.filter((doc) => old.get(doc.id) !== doc);
+      for (const doc of docs) old.delete(doc.id);
+      await db.documents.bulkDelete([...old.keys()]);
+      await db.documents.bulkPut(write);
+    }
+    if (assetsChanged) {
+      const old = new Map(workspace.assets.map((asset) => [asset.path, asset]));
+      const write = assets.filter((asset) => old.get(asset.path) !== asset);
+      for (const asset of assets) old.delete(asset.path);
+      await db.attachments.bulkDelete([...old.keys()]);
+      await db.attachments.bulkPut(write);
+    }
+    const value = {
+      state,
+      libraryRevision: docsChanged || assetsChanged ? crypto.randomUUID() : record.libraryRevision,
+      docOrder: docsChanged ? docs.map((doc) => doc.id) : record.docOrder,
+    };
+    await db.workspaces.put({ key, value });
+    return { record: value, next };
+  });
+  libraryCache = { revision: commit.record.libraryRevision, docs: commit.next.docs, assets: commit.next.assets };
+  return commit.next;
+}
+
+export function download(name: string, blob: Blob) {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = name;
+  link.click();
+  window.setTimeout(() => URL.revokeObjectURL(url), 30000);
+}

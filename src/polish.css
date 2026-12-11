@@ -1,0 +1,285 @@
+/* Keep motion on paint-friendly properties and let each reading surface scroll natively. */
+:root {
+  --ease-out: cubic-bezier(0.2, 0.76, 0.26, 1);
+  --quick: 130ms;
+  --settle: 210ms;
+}
+
+.topbar {
+  background: #fbf9f3;
+  box-shadow: 0 2px 8px #3f3b2708;
+}
+
+.top-nav {
+  align-items: center;
+  gap: clamp(4px, 1vw, 14px);
+}
+
+.top-nav button {
+  min-height: 36px;
+  padding: 5px 11px;
+  border-radius: 7px;
+  font-weight: 700;
+}
+
+.top-nav button:hover {
+  background: #eeeee7;
+}
+
+.top-nav button.active {
+  color: #294f73;
+  background: #e7edf3;
+  box-shadow: inset 0 0 0 1px #dae4ed;
+}
+
+.top-nav button.active::after {
+  display: none;
+}
+
+.brand-logo {
+  box-shadow:
+    inset 0 1px 0 #ffffff4c,
+    inset 0 -1px 0 #294a64,
+    0 2px 4px #344f6923;
+}
+
+.library-heading h2 {
+  font-size: 14px;
+  letter-spacing: -0.015em;
+}
+
+.tree-file.selected {
+  box-shadow: inset 2px 0 #6e8bab;
+}
+
+.import-button {
+  box-shadow: 0 1px 1px #31446a13;
+}
+
+.reader-toolbar {
+  position: relative;
+}
+
+.reader-scroll-track {
+  height: 2px;
+  position: absolute;
+  inset: auto 0 -1px;
+  pointer-events: none;
+  z-index: 1;
+}
+
+.reader-scroll-track span {
+  display: block;
+  height: 100%;
+  background: #6485a5;
+  transform-origin: left center;
+  transform: scaleX(0);
+}
+
+.reader-status {
+  font-weight: 600;
+  letter-spacing: 0.012em;
+}
+
+.paper-scroll {
+  background: #f0eee5;
+  scrollbar-gutter: stable;
+}
+
+.paper {
+  border-radius: 7px;
+  box-shadow:
+    0 1px 1px #32291212,
+    0 3px 0 -1px #f9f7ed,
+    0 4px 0 -1px #dfdacd,
+    0 12px 34px -25px #423b25a3;
+}
+
+.paper-meta .sample-label {
+  background: var(--paper-inset);
+  border-radius: 5px;
+}
+
+.paper.mode-notebook.handwritten h1::after {
+  height: 7px;
+  border-top-color: #7e9fbd;
+}
+
+.visual-toolbar {
+  min-height: 39px;
+  background: #f4f2ea;
+}
+
+.visual-toolbar .icon-button {
+  border-radius: 5px;
+}
+
+.diagram-view img {
+  -webkit-user-drag: none;
+}
+
+.margin-hint {
+  border-color: #eae0c6;
+  box-shadow: 0 2px 2px #463a180b;
+}
+
+.modal {
+  border-radius: 14px;
+  box-shadow:
+    0 8px 18px #2e302728,
+    0 22px 70px #302b2440;
+}
+
+.modal-heading {
+  margin-bottom: 16px;
+}
+
+.toast {
+  border-radius: 9px;
+}
+
+.desktop-shell .topbar {
+  box-shadow: none;
+}
+
+.desktop-install {
+  display: flex;
+  gap: 10px;
+  color: #365a7b;
+  background: #edf1f4;
+  border: 1px solid #dbe4eb;
+  border-radius: 8px;
+  padding: 12px;
+}
+
+.desktop-install div {
+  display: grid;
+  gap: 4px;
+  justify-items: start;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .button,
+  .icon-button,
+  .global-search,
+  .study-clock,
+  .top-nav button,
+  .pane-tabs button,
+  .tree-file,
+  .search-results > button {
+    transition:
+      background-color var(--quick) ease,
+      color var(--quick) ease,
+      border-color var(--quick) ease,
+      transform var(--quick) var(--ease-out);
+  }
+
+  .button:not(:disabled):active,
+  .global-search:active,
+  .study-clock:active {
+    transform: translateY(1px);
+  }
+
+  .icon-button:not(:disabled):active {
+    transform: scale(0.92);
+  }
+
+  .paper,
+  .diagram-view img {
+    animation: notebook-reveal var(--settle) ease-out both;
+  }
+
+  .workspace-screen,
+  .recall-paper {
+    animation: surface-in var(--settle) var(--ease-out) both;
+  }
+
+  .modal[open] {
+    animation: surface-in var(--settle) var(--ease-out) both;
+  }
+
+  .modal[open]::backdrop,
+  .drawer-scrim,
+  .global-drop {
+    animation: notebook-reveal 150ms ease-out both;
+  }
+
+  .selection-toolbar {
+    animation: surface-in 130ms var(--ease-out) both;
+  }
+
+  .toast {
+    animation: toast-in 180ms var(--ease-out) both;
+  }
+
+  .reader-side.mobile-open {
+    animation: outline-in var(--settle) var(--ease-out) both;
+  }
+
+  .library-sidebar.mobile-open {
+    animation: library-in var(--settle) var(--ease-out) both;
+  }
+}
+
+@keyframes notebook-reveal {
+  from {
+    opacity: 0.45;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes surface-in {
+  from {
+    opacity: 0.25;
+    transform: translateY(5px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 7px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+
+@keyframes outline-in {
+  from {
+    opacity: 0.45;
+    transform: translateX(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes library-in {
+  from {
+    opacity: 0.45;
+    transform: translateX(-14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@media (max-width: 720px) {
+  .top-nav button {
+    min-height: 33px;
+    padding-inline: 4px;
+  }
+  .paper-scroll {
+    scrollbar-gutter: auto;
+  }
+}
