@@ -325,7 +325,11 @@ export function Diagram({ source, notify }: { source: string; notify: Notice }) 
       <IconButton
         label="Download diagram as SVG"
         disabled={!result}
-        onClick={() => download('diagram.svg', new Blob([result], { type: 'image/svg+xml' }))}
+        onClick={() =>
+          void download('diagram.svg', new Blob([result], { type: 'image/svg+xml' })).catch(() =>
+            notify('The diagram could not be exported.'),
+          )
+        }
       >
         <Download size={15} />
       </IconButton>

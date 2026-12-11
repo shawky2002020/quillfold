@@ -237,7 +237,7 @@ export function Library({
       <div className="screen-intro">
         <div>
           <div className="screen-kicker">
-            <BookOpen size={16} /> StudyCanvas Library
+            <BookOpen size={16} /> Quillfold Library
           </div>
           <h1 dir="auto">
             {collection?.name ??

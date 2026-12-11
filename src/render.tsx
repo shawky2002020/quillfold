@@ -12,6 +12,7 @@ import { Info, ImageOff } from 'lucide-react';
 import { analyze, contentSlice, resolveReference, type Heading } from './markdown';
 import { assetDataUrl, basename, normalizePath, safeDecode, type Asset, type StudyDocument } from './model';
 import { CodeBlock, Diagram } from './visuals';
+import { isWindowsApp } from './native';
 
 const schema = {
   ...defaultSchema,
@@ -229,7 +230,21 @@ export const RenderMarkdown = memo(function RenderMarkdown({
         );
       if (/^(?:https?:\/\/|mailto:|tel:)/i.test(href))
         return (
-          <a href={href} target="_blank" rel="noopener noreferrer">
+          <a
+            href={href}
+            target="_blank"
+            rel="noopener noreferrer"
+            onClick={
+              isWindowsApp
+                ? (event) => {
+                    event.preventDefault();
+                    void import('@tauri-apps/plugin-opener')
+                      .then(({ openUrl }) => openUrl(href))
+                      .catch(() => notify('This link could not be opened.'));
+                  }
+                : undefined
+            }
+          >
             {children}
           </a>
         );

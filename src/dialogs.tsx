@@ -588,8 +588,8 @@ export function SettingsDialog({
         <div className="dialog-form settings-content">
           <h3>Storage and backups</h3>
           <p>
-            StudyCanvas saves to this browser profile. Clearing site data or moving to another browser removes
-            access to this copy. Export a workspace backup to keep your files and study records portable.
+            Quillfold saves to this device. Export a workspace backup before clearing data, reinstalling, or moving
+            to another device.
           </p>
           <div className="flat-actions">
             <button className="button primary" onClick={onExport}>
@@ -619,11 +619,11 @@ export function SettingsDialog({
           <section className="desktop-install">
             <MonitorDown size={19} aria-hidden="true" />
             <div>
-              <h3>Windows app</h3>
+              <h3>Install the app</h3>
               <p>
                 {installStatus === 'installed'
                   ? 'You’re using the standalone app. Your notebook is available offline.'
-                  : 'Install StudyCanvas to open it from Start in its own window.'}
+                  : 'Open Quillfold from your home screen or Start, with your notebook available offline.'}
               </p>
               {installStatus === 'available' && (
                 <button
@@ -634,11 +634,14 @@ export function SettingsDialog({
                     );
                   }}
                 >
-                  Install StudyCanvas
+                  Install Quillfold
                 </button>
               )}
               {installStatus === 'browser' && (
-                <p>In Microsoft Edge, use the install icon in the address bar or the Apps menu.</p>
+                <p>
+                  On iPhone, use Safari’s Share menu and choose Add to Home Screen. In Chrome or Edge, use the
+                  install option in the browser menu.
+                </p>
               )}
             </div>
           </section>

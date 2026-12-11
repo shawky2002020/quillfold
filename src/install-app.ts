@@ -1,3 +1,5 @@
+import { isMobileApp, isWindowsApp } from './native';
+
 type InstallPrompt = Event & {
   prompt: () => Promise<{ outcome: 'accepted' | 'dismissed' }>;
 };
@@ -6,8 +8,9 @@ let available: InstallPrompt | undefined;
 const subscribers = new Set<() => void>();
 const mode = window.matchMedia('(display-mode: standalone)');
 
-export const isDesktop = mode.matches;
-export const desktopInstallStatus = () => (isDesktop ? 'installed' : available ? 'available' : 'browser');
+export const isDesktop = isWindowsApp || mode.matches;
+export const desktopInstallStatus = () =>
+  isDesktop || isMobileApp ? 'installed' : available ? 'available' : 'browser';
 export function subscribeToInstall(listener: () => void) {
   subscribers.add(listener);
   return () => {
@@ -19,7 +22,7 @@ function requestDurableStorage() {
   void navigator.storage?.persist?.().catch(() => undefined);
 }
 
-if (isDesktop) requestDurableStorage();
+if (mode.matches) requestDurableStorage();
 
 window.addEventListener('beforeinstallprompt', (event) => {
   event.preventDefault();

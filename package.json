@@ -1,6 +1,6 @@
 {
-  "name": "studycanvas",
-  "version": "0.2.0",
+  "name": "quillfold",
+  "version": "0.3.0",
   "description": "An offline-first study notebook for technical Markdown",
   "scripts": {
     "test": "vitest run",
@@ -9,15 +9,24 @@
     "build": "npm run typecheck && vite build",
     "preview": "vite preview --host 127.0.0.1",
     "lint": "eslint .",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "android:sync": "npm run build && cap sync android",
+    "android:build": "npm run android:sync && node scripts/build-android.mjs"
   },
   "type": "module",
   "dependencies": {
+    "@capacitor/android": "^8.6.3",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.6.3",
+    "@capacitor/filesystem": "^8.1.6",
+    "@capacitor/haptics": "^8.0.2",
+    "@capacitor/share": "^8.0.3",
     "@fontsource/caveat": "^5.3.1",
     "@fontsource/dm-sans": "^5.3.1",
     "@fontsource/ibm-plex-mono": "^5.3.2",
     "@fontsource/lora": "^5.3.1",
     "@fontsource/noto-sans-arabic": "^5.3.1",
+    "@tauri-apps/plugin-opener": "^2.7.3",
     "@zip.js/zip.js": "^2.25.1",
     "dexie": "^4.4.7",
     "github-slugger": "^2.0.0",
@@ -43,6 +52,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
+    "@capacitor/cli": "^8.6.3",
     "@playwright/test": "^1.66.0",
     "@types/node": "^26.6.12",
     "@types/react": "^19.3.3",
@@ -59,6 +69,9 @@
   },
   "private": true,
   "overrides": {
-    "katex": "$katex"
+    "katex": "$katex",
+    "@capacitor/cli": {
+      "tar": "^8.1.7"
+    }
   }
 }

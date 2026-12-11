@@ -43,6 +43,7 @@ import { starter } from './samples';
 import { SearchDialog } from './search';
 import { indexFor } from './search-cache';
 import { isDesktop } from './install-app';
+import { isMobileApp, selectionFeedback } from './native';
 import { StudyTools, clockLabel, secondsRemaining, type Timer } from './study-tools';
 import { Empty, IconButton, Modal } from './ui';
 
@@ -225,6 +226,7 @@ export default function App() {
   };
   const showCard = (anchor?: Anchor) => setPopup({ type: 'card', anchor });
   function changeScreen(tab: Tab) {
+    if (screen !== tab) selectionFeedback();
     setScreen(tab);
     setMobile(false);
     setSelection(undefined);
@@ -238,6 +240,8 @@ export default function App() {
         if (selection) setSelection(undefined);
         else if (mobile) setMobile(false);
         else if (focus) setFocus(false);
+        else return;
+        event.preventDefault();
         return;
       }
       if (popup || target?.closest('input, textarea, select, [contenteditable="true"]')) return;
@@ -273,6 +277,24 @@ export default function App() {
     window.addEventListener('keydown', keyboard);
     return () => window.removeEventListener('keydown', keyboard);
   }, [popup, screen, doc, current, openLocation, mobile, focus, selection]);
+
+  useEffect(() => {
+    if (!isMobileApp) return;
+    const listener = import('@capacitor/app').then(({ App }) =>
+      App.addListener('backButton', () => {
+        const dialog = document.querySelector('dialog[open]');
+        if (dialog) {
+          dialog.dispatchEvent(new Event('cancel', { cancelable: true }));
+        } else if (window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }))) {
+          if (Number(history.state?.studyIndex ?? 0) > 0) history.back();
+          else void App.minimizeApp();
+        }
+      }),
+    );
+    return () => {
+      void listener.then((handle) => handle.remove());
+    };
+  }, []);
 
   const finishTimer = useCallback(() => {
     if (!timer) return;
@@ -381,9 +403,12 @@ export default function App() {
 
   function exportWorkspace() {
     if (!latest.current) return;
-    const name = 'studycanvas-' + new Date().toLocaleDateString('en-CA') + '.json';
-    download(name, new Blob([JSON.stringify(latest.current)], { type: 'application/json' }));
-    notify('Workspace backup downloaded');
+    const name = 'quillfold-' + new Date().toLocaleDateString('en-CA') + '.json';
+    void download(name, new Blob([JSON.stringify(latest.current)], { type: 'application/json' }))
+      .then(() => {
+        if (!isMobileApp) notify('Workspace backup downloaded');
+      })
+      .catch(() => notify('The backup could not be exported.'));
   }
   function preference(prefs: Partial<Preferences>) {
     update((previous) => ({ ...previous, prefs: { ...previous.prefs, ...prefs } }));
@@ -434,7 +459,7 @@ export default function App() {
         <span className="brand-logo">
           <BookOpenText size={22} />
         </span>
-        <h1>StudyCanvas</h1>
+        <h1>Quillfold</h1>
         <p>{loadError || 'Opening your notebook…'}</p>
         {loadError && (
           <button className="button primary" onClick={() => window.location.reload()}>
@@ -444,6 +469,19 @@ export default function App() {
       </main>
     );
   const focusedReader = focus && screen === 'Reader';
+  const navigatorTabs = tabs.map(([tab, Icon]) => (
+    <button
+      key={tab}
+      className={screen === tab ? 'active' : ''}
+      aria-current={screen === tab ? 'page' : undefined}
+      onClick={() => changeScreen(tab)}
+    >
+      <span className="tab-icon">
+        <Icon size={18} />
+      </span>
+      <span>{tab}</span>
+    </button>
+  ));
   return (
     <div
       className={
@@ -483,21 +521,11 @@ export default function App() {
             <span className="brand-logo">
               <BookOpenText size={19} strokeWidth={1.8} />
             </span>
-            <span>StudyCanvas</span>
+            <span>Quillfold</span>
           </button>
         </div>
         <nav className="top-nav" aria-label="Main navigation">
-          {tabs.map(([tab, Icon]) => (
-            <button
-              key={tab}
-              className={screen === tab ? 'active' : ''}
-              aria-current={screen === tab ? 'page' : undefined}
-              onClick={() => changeScreen(tab)}
-            >
-              <Icon size={17} />
-              <span>{tab}</span>
-            </button>
-          ))}
+          {navigatorTabs}
         </nav>
         <div className="top-actions">
           <button
@@ -632,6 +660,9 @@ export default function App() {
           )}
         </main>
       </div>
+      <nav className="phone-tabs" aria-label="Main navigation">
+        {navigatorTabs}
+      </nav>
       {popup?.type === 'import' && (
         <ImportDialog
           workspace={workspace}

@@ -13,11 +13,13 @@ import 'katex/dist/katex.min.css';
 import './styles.css';
 import './workspace.css';
 import './polish.css';
+import './phone.css';
 import App from './App';
 import './install-app';
+import { isMobileApp, isWindowsApp } from './native';
 
 createRoot(document.getElementById('root')!).render(<App />);
-if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+if (import.meta.env.PROD && !isMobileApp && !isWindowsApp && 'serviceWorker' in navigator) {
   window.addEventListener('load', () => {
     void navigator.serviceWorker
       .register(import.meta.env.BASE_URL + 'sw.js')

@@ -101,6 +101,7 @@ export function Reader({
   const [reattach, setReattach] = useState('');
   const [selectionPosition, setSelectionPosition] = useState({ left: 0, top: 0 });
   const [mobilePane, setMobilePane] = useState(false);
+  const pane = useRef<HTMLElement>(null);
   const [marginNotes, setMarginNotes] = useState<{ note: Annotation; top: number }[]>([]);
   const docIndex = workspace.docs.findIndex((item) => item.id === doc.id);
   const currentIndex = headings.findIndex((heading) => heading.id === current);
@@ -109,6 +110,18 @@ export function Reader({
     () => workspace.annotations.filter((note) => note.docId === doc.id),
     [workspace.annotations, doc.id],
   );
+  useEffect(() => {
+    if (!mobilePane) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !document.querySelector('dialog[open]')) {
+        event.preventDefault();
+        setMobilePane(false);
+      }
+    };
+    window.addEventListener('keydown', escape, true);
+    pane.current?.querySelector<HTMLButtonElement>('button')?.focus({ preventScroll: true });
+    return () => window.removeEventListener('keydown', escape, true);
+  }, [mobilePane]);
   const marked = notes.some((note) => note.kind === 'bookmark' && note.anchor.section === current);
   const paintProgress = useCallback((ratio: number) => {
     const safe = Math.max(0, Math.min(1, ratio));
@@ -399,6 +412,7 @@ export function Reader({
             <IconButton
               label="Open document outline"
               className="mobile-outline"
+              aria-expanded={mobilePane}
               onClick={() => setMobilePane(!mobilePane)}
             >
               <ListTree size={19} />
@@ -566,7 +580,7 @@ export function Reader({
           onClick={() => setMobilePane(false)}
         />
       )}
-      <aside className={'reader-side ' + (mobilePane ? 'mobile-open' : '')} aria-label="Reader sidebar">
+      <aside ref={pane} className={'reader-side ' + (mobilePane ? 'mobile-open' : '')} aria-label="Reader sidebar">
         <div className="pane-tabs">
           <button className={!noteTab ? 'active' : ''} aria-pressed={!noteTab} onClick={() => setNoteTab(false)}>
             <ListTree size={16} /> Outline

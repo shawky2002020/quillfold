@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { isMobileApp, shareFile } from './native';
 import {
   type Asset,
   type StudyDocument,
@@ -49,7 +50,7 @@ export class StudyDatabase extends Dexie {
 }
 
 export function parseWorkspace(value: unknown): Workspace {
-  if (!value || typeof value !== 'object') throw new Error('This file does not contain a StudyCanvas workspace.');
+  if (!value || typeof value !== 'object') throw new Error('This file does not contain a Quillfold workspace.');
   const legacy = value as Record<string, unknown>;
   if (legacy.version === 1) {
     value = {
@@ -169,7 +170,11 @@ export async function saveWorkspace(operation: (previous: Workspace) => Workspac
   return commit.next;
 }
 
-export function download(name: string, blob: Blob) {
+export async function download(name: string, blob: Blob) {
+  if (isMobileApp) {
+    await shareFile(name, blob);
+    return;
+  }
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
