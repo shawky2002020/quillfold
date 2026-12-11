@@ -14,7 +14,7 @@ import {
   rateCard,
   type Workspace,
 } from '../src/model';
-import { parseWorkspace, StudyDatabase } from '../src/persistence';
+import { db, loadWorkspace, parseWorkspace, StudyDatabase } from '../src/persistence';
 import { buildIndex, findResults } from '../src/search-index';
 import { starter } from '../src/samples';
 
@@ -134,6 +134,37 @@ describe('study records', () => {
     expect(() => parseWorkspace({ ...starter, version: 99 })).toThrow(/unsupported/);
     expect(() => parseWorkspace({ ...starter, selected: 'absent' })).toThrow(/missing/);
     expect(() => parseWorkspace({ ...starter, docs: [...starter.docs, starter.docs[0]] })).toThrow(/duplicate/);
+  });
+
+  it('opens a stored notebook with a stale selection and retains progress and annotations', async () => {
+    await loadWorkspace(starter);
+    const row = (await db.workspaces.get('current'))!;
+    const value = row.value as { state: Record<string, unknown> };
+    const anchor = { quote: 'partial failures', section: 'partial-failures', offset: 0, prefix: '', suffix: '' };
+    const annotations = [
+      {
+        id: 'stored-note',
+        docId: starter.docs[0].id,
+        anchor,
+        note: 'Read again',
+        kind: 'note',
+        color: 'yellow',
+        createdAt: 1,
+      },
+    ];
+    const progress = { 'removed-doc': { ...emptyProgress, ratio: 0.7 } };
+    await db.workspaces.put({
+      ...row,
+      value: { ...value, state: { ...value.state, selected: 'removed-doc', progress, annotations } },
+    });
+
+    const opened = await loadWorkspace(starter);
+    expect(opened).toMatchObject({ selected: starter.docs[0].id, progress, annotations });
+    expect(opened.docs).toEqual(starter.docs);
+    expect((await db.workspaces.get('current'))?.value).toMatchObject({
+      state: { selected: opened.selected, progress, annotations },
+    });
+    expect(parseWorkspace(JSON.parse(JSON.stringify(opened)))).toEqual(opened);
   });
 
   it('migrates a legacy IndexedDB record in the schema transaction', async () => {

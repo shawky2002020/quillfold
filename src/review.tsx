@@ -410,6 +410,7 @@ export function Revision({
     if (!current) return;
     const at = Date.now();
     update((previous) => {
+      if (!previous.docs.some((doc) => doc.id === current.docId)) return previous;
       const existing = previous.progress[current.docId] ?? emptyProgress;
       return {
         ...previous,
@@ -444,8 +445,8 @@ export function Progress({
       count + analyze(doc).headings.filter((heading) => progress[doc.id]?.visited.includes(heading.id)).length,
     0,
   );
-  const mastered = Object.values(progress)
-    .flatMap((record) => Object.values(record.mastery))
+  const mastered = docs
+    .flatMap((doc) => Object.values(progress[doc.id]?.mastery ?? {}))
     .filter((item) => item === 'Mastered').length;
   const today = sessions
     .filter((session) => session.at >= startOfDay())

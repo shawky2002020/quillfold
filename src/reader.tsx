@@ -518,6 +518,7 @@ export function Reader({
                   onChange={(event) => {
                     const level = event.target.value as (typeof masteryLevels)[number];
                     update((previous) => {
+                      if (!previous.docs.some((item) => item.id === doc.id)) return previous;
                       const record = previous.progress[doc.id] ?? emptyProgress;
                       return {
                         ...previous,

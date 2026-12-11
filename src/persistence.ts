@@ -29,7 +29,7 @@ export class StudyDatabase extends Dexie {
           .table('workspaces')
           .toCollection()
           .modify((row) => {
-            row.value = parseWorkspace(row.value);
+            row.value = parseWorkspace(row.value, { fromDevice: true });
           }),
       );
     this.version(3)
@@ -37,7 +37,7 @@ export class StudyDatabase extends Dexie {
       .upgrade(async (transaction) => {
         const row = await transaction.table<WorkspaceRow>('workspaces').get('current');
         if (!row) return;
-        const { docs, assets, ...state } = parseWorkspace(row.value);
+        const { docs, assets, ...state } = parseWorkspace(row.value, { fromDevice: true });
         const value: StoredRecord = {
           state,
           libraryRevision: crypto.randomUUID(),
@@ -50,7 +50,12 @@ export class StudyDatabase extends Dexie {
   }
 }
 
-export function parseWorkspace(value: unknown): Workspace {
+function repairSelection(workspace: Workspace): Workspace {
+  if (!workspace.selected || workspace.docs.some((doc) => doc.id === workspace.selected)) return workspace;
+  return { ...workspace, selected: workspace.docs[0]?.id ?? '' };
+}
+
+export function parseWorkspace(value: unknown, { fromDevice = false } = {}): Workspace {
   if (!value || typeof value !== 'object')
     throw new WorkspaceDataError('This file does not contain a Quillfold workspace.');
   const legacy = value as Record<string, unknown>;
@@ -92,8 +97,7 @@ export function parseWorkspace(value: unknown): Workspace {
       workspace.collections.some(
         (collection) => !unique(collection.docIds) || collection.docIds.some((id) => !docIds.has(id)),
       ),
-    progress: Object.keys(workspace.progress).some((id) => !docIds.has(id)),
-    selection: Boolean(workspace.selected && !docIds.has(workspace.selected)),
+    selection: Boolean(!fromDevice && workspace.selected && !docIds.has(workspace.selected)),
   })
     .filter(([, invalid]) => invalid)
     .map(([field]) => field);
@@ -102,7 +106,8 @@ export function parseWorkspace(value: unknown): Workspace {
       'The backup contains duplicate or missing workspace references. Affected fields: ' + failed.join(', '),
     );
   }
-  return workspace;
+  // Keep historical progress for documents absent from this library or backup.
+  return fromDevice ? repairSelection(workspace) : workspace;
 }
 
 export const db = new StudyDatabase();
@@ -131,9 +136,20 @@ async function materialize(row: WorkspaceRow) {
 }
 
 export async function loadWorkspace(fallback: Workspace) {
-  const workspace = await db.transaction('rw', db.workspaces, db.documents, db.attachments, async () => {
+  return db.transaction('rw', db.workspaces, db.documents, db.attachments, async () => {
     const row = await db.workspaces.get(key);
-    if (row) return (await materialize(row)).workspace;
+    if (row) {
+      const { record, workspace } = await materialize(row);
+      const opened = parseWorkspace(workspace, { fromDevice: true });
+      if (opened.selected !== workspace.selected) {
+        await db.workspaces.put({
+          key,
+          value: { ...record, state: { ...record.state, selected: opened.selected } },
+        });
+      }
+      return opened;
+    }
+    parseWorkspace(fallback);
     const { docs, assets, ...state } = fallback;
     const value: StoredRecord = {
       state,
@@ -145,7 +161,6 @@ export async function loadWorkspace(fallback: Workspace) {
     await db.workspaces.put({ key, value });
     return fallback;
   });
-  return parseWorkspace(workspace);
 }
 
 export async function saveWorkspace(operation: (previous: Workspace) => Workspace) {
@@ -153,8 +168,10 @@ export async function saveWorkspace(operation: (previous: Workspace) => Workspac
     const row = await db.workspaces.get(key);
     if (!row) throw new Error('The workspace is unavailable.');
     const { record, workspace } = await materialize(row);
-    const next = operation(workspace);
-    if (next === workspace) return { record, next };
+    const edited = operation(workspace);
+    if (edited === workspace) return { record, next: workspace };
+    const next =
+      edited.docs === workspace.docs && edited.selected === workspace.selected ? edited : repairSelection(edited);
     const { docs, assets, ...state } = next;
     const docsChanged =
       docs.length !== workspace.docs.length || docs.some((entry, i) => entry !== workspace.docs[i]);
