@@ -1,72 +1,56 @@
-# StudyCanvas
+<p align="center">
+  <img src="docs/preview/cover.png" alt="Quillfold, a reading and recall notebook for technical Markdown" width="900">
+</p>
 
-StudyCanvas is an offline-capable Markdown notebook for technical study. It starts with five editable sample chapters and keeps your workspace in IndexedDB in the current browser profile.
+<p align="center">
+  <a href="https://quillfold-eta.vercel.app/">Open Quillfold</a>
+  · <a href="https://github.com/shawky2002020/quillfold/releases/latest">Download the apps</a>
+  · <a href="#inside-the-notebook">Inside the notebook</a>
+</p>
 
-## Run locally
+## Inside the notebook
 
-Use Node.js 22.12+ and npm.
+Quillfold gives your technical notes a place to be read closely. Open a Markdown file or a course folder, mark a passage in the margin, and come back to it through recall and scheduled review. Five editable sample chapters cover distributed systems, replication, caching, APIs, and databases.
+
+| Reader on desktop | Reader on a phone |
+| --- | --- |
+| <img src="docs/preview/desktop.png" alt="Desktop reader with the library, diagram, and section outline visible" width="680"> | <img src="docs/preview/phone.png" alt="Phone reader with notebook content and thumb-reachable navigation" width="230"> |
+
+- **Bring your materials.** Import Markdown, folders, and ZIP files with relative links, images, and attachments.
+- **Read and mark passages.** Use the section outline, paper and type settings, bookmarks, highlights, and margin notes. Mermaid, KaTeX, code, and Arabic and English text render in the reader.
+- **Review what you read.** Create recall cards, rate reviews, and set concept mastery independently of reading progress.
+- **Keep a portable copy.** Export your full workspace as JSON, then restore through **Settings → Workspace**.
+
+## Open it on your device
+
+| Device | How to open it |
+| --- | --- |
+| Web | [quillfold-eta.vercel.app](https://quillfold-eta.vercel.app) |
+| Android | Download the APK from [Releases](https://github.com/shawky2002020/quillfold/releases/latest). The Capacitor app bundles the notebook, uses native sharing for exports, and supports the Android back button. |
+| Windows | Download the x64 installer from [Releases](https://github.com/shawky2002020/quillfold/releases/latest). The Tauri app uses Windows WebView2. The hosted app can also be installed from Edge’s Apps menu. |
+| iPhone and iPad | Open the [website](https://quillfold-eta.vercel.app) in Safari and use **Share → Add to Home Screen**. |
+
+The web app caches its files on the first successful visit. Native builds bundle the study interface. Each app, browser profile, and site address has its own storage. To bring an existing StudyCanvas notebook with you, export a backup at the old address and restore it in Quillfold.
+
+## Build from source
+
+Use Node.js 24 for the same toolchain as CI.
 
 ~~~sh
 npm ci
+npm run dev
 npm run build
 npm run preview
 ~~~
 
-Open [StudyCanvas on localhost](http://127.0.0.1:4173). For development, run `npm run dev` and open port 5173. Use the production build to test offline reloads. Keep the URL and port consistent because browser storage is scoped to the origin.
+- **Android:** Install Android SDK 36 and JDK 21, then run `npm run android:build`. Open `android/` in Android Studio for device builds. Release signing uses `QUILLFOLD_SIGNING_STORE` and `QUILLFOLD_SIGNING_PASSWORD` in the build environment.
+- **Windows:** Install the Tauri Windows prerequisites and run `npx --yes --package @tauri-apps/cli@2.13.0 tauri build --ci --bundles nsis`. The installer lands in `src-tauri/target/release/bundle/nsis/`.
+- **Checks:** Run `npm run lint`, `npm test`, and `npm run build`. Install Playwright Chromium, then run `npm run test:e2e` against the production build.
 
-## Study workflow
+## In the margins
 
-1. Open **Import materials**. Choose Markdown files, a folder, or a ZIP. A batch can contain nested Markdown and images. **Write or paste** creates a new source document.
-2. Navigate using the library tree and outline. Use **Reading appearance** for type, paper, density, contrast, and other preferences. The notebook restores your last position.
-3. Select text to highlight, underline, add a margin note, bookmark, mark a concept for revision, or turn the selection into a flashcard. Set a section's mastery at the bottom of the page.
-4. Open **Revision** to recall, reveal, and rate cards. Use **Progress** for reading coverage, mastery, review activity, and timed study sessions.
-5. Go to **Settings → Workspace → Export workspace** to save a full JSON backup. Restore from the same panel. Restore replaces the current workspace after confirmation.
+Quillfold keeps Markdown, attachments, and study records in versioned IndexedDB storage. It uses remark and rehype for sanitized Markdown, loads Mermaid and highlighting near the reading viewport, and builds larger search indexes in a worker. Markdown files stay separate from annotations. After edits, unresolved quotes can be reattached from Notes.
 
-The `Ctrl/⌘ + K` command palette searches documents, sections, notes, tags, and cards. `Ctrl/⌘ + F` scopes search to the open document when the reader has focus. Press `?` to see shortcuts.
+New review cards are due immediately. **Again** schedules a review in 10 minutes. **Hard** uses at least a day and lowers the card’s ease. **Good** uses the current ease, starting at one day. **Easy** increases ease, starting at four days. Exam and interview practice leave the schedule intact.
 
-## Architecture
-
-- React and TypeScript provide the workspace shell. Vite builds static files. No account, server API, or API key is required.
-- React Markdown uses remark and rehype with GFM, sanitized HTML, and KaTeX. Mermaid and syntax highlighting load near the viewport. Imported SVG images and generated diagrams are displayed in image elements. Remote images require a click before the browser loads them.
-- Dexie stores metadata, source documents, and images in separate IndexedDB stores. Updates, imports, and migrations use transactions. Routine progress and preference saves avoid rewriting the source files and images.
-- Documents have stable IDs. Reimporting at a matching path keeps the same ID. Annotations use the selected quote, heading, nearby text, and original offset. If the quote can no longer be resolved, choose **Reattach** in Notes, then select the replacement passage in the reader.
-- Search uses a normalized local index and builds larger indexes in a Web Worker. The production service worker caches the app shell, fonts, and lazy dependencies for offline reload.
-- Backups include the entire workspace, including Markdown, embedded local images, notes, collections, cards, history, and settings. Back up periodically. Browsers can evict data, and clearing site data removes this copy.
-
-## Review schedule
-
-The scheduler uses a lightweight SM-2-inspired interval model. New cards are due immediately and start with an ease of 2.5. A rating sets the next due date from the time of review.
-
-| Rating | Next interval | Effect on ease |
-| --- | --- | --- |
-| Again | 10 minutes | −0.20 and one lapse |
-| Hard | 1 day minimum, or previous interval × 1.2 | −0.15 |
-| Good | 1 day for a new or relearning card, then previous interval × ease | Unchanged |
-| Easy | 4 days for a new or relearning card, then previous interval × increased ease × 1.3 | +0.15 |
-
-Day intervals are rounded for scheduled cards. Ease is bounded to 1.3–3.5 and intervals are capped at 3,650 days. Exam and interview modes support practice without rescheduling cards. Recall summaries use your self-ratings. Scrolling records reading coverage and never assigns mastery.
-
-## Verification
-
-~~~sh
-npm run lint
-npm run typecheck
-npm test
-npm run build
-npx playwright install chromium
-npm run test:e2e
-npm audit
-~~~
-
-Set the `PLAYWRIGHT_CHANNEL` environment variable to `chrome` to use an installed Chrome instead of the Playwright Chromium download. End-to-end checks run against the production build. They cover the study and restore flow, local assets and technical Markdown, keyboard navigation, offline loading, responsive layouts, and an automated axe accessibility scan.
-
-The browser benchmark loads a 184,006-character chapter with 240 sections, code blocks, tables, and diagrams. The verified local run opened it about 1.4 seconds after import and found a heading in 0.6 seconds, including initial indexing. These times vary by device and browser.
-
-## Limits
-
-- Offline use requires one successful production visit to cache the app. Install support varies by browser and hosting requires HTTPS or localhost.
-- Folder selection and drop traversal depend on browser APIs. Pick files or use a ZIP on browsers that lack those APIs. A batch is limited to 100 MB uncompressed, 5,000 ZIP entries, and 8 MB per Markdown file. Backups are limited to 250 MB on restore.
-- Live synchronization between browsers or devices, AI assistance, knowledge maps, and automated quiz generation are outside this release. Users can write cards and revealable answers directly.
-- A selection must stay within a single heading section. Inline paints use the CSS Custom Highlight API, while the notes pane remains available where custom highlights are unsupported. Some highly customized Obsidian embeds, plugins, Mermaid extensions, and arbitrary HTML are outside the supported formats.
-- Very long documents can still produce a large DOM in continuous reading. Turn on section-by-section study to reduce the rendered content. The automated accessibility scan covers the tested reader state. Screen reader and cross-engine certification were outside the verification scope.
-- The production build reports large app and Mermaid chunks. Diagram engines load when a diagram approaches the viewport, and full offline caching downloads the available engines on the first production visit.
+A batch can contain up to 100 MB of uncompressed files and a Markdown file can be up to 8 MB. Backup restores allow up to 250 MB. Quillfold works without an account or sync service. Export regular backups before clearing browser or app storage.
